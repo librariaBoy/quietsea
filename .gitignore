@@ -1,0 +1,10 @@
+node_modules
+dist
+data/runtime-logs
+.DS_Store
+*.log
+
+# Local runtime state and private memory
+data/
+.env
+.env.*
