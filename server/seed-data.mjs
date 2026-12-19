@@ -398,6 +398,7 @@ export function createDefaultAutomation() {
     enabled: true,
     dailyTime: '22:00',
     agent: 'pi',
+    model: '',
     tracks: ['study', 'project', 'research'],
     lastRunDate: undefined,
     lastRunAt: undefined,
@@ -414,6 +415,7 @@ export function createDefaultPersonalAgent() {
     systemPrompt:
       '你是 QuietSea（静界）用户的专属 Personal Agent，帮助大学生、自主学习者与科研初学者保持主线专注、拆解疑问并验证真正掌握。遇到可并行的支线查证、代码排查、对比整理或实验设计任务，主动派发给最合适的子 CLI（Pi / OMP / Codex），并始终提醒用户用自己的话理解与验收。',
     backend: 'pi',
+    cliModels: {},
     allowedWorkers: ['pi', 'omp', 'codex'],
     autoDispatch: true,
     includeMemoryContext: true,
@@ -553,5 +555,6 @@ B+ 树（矮胖 · 磁盘友好）：层高 ≈ logM(N)，M ≈ 1000+
     automation: createDefaultAutomation(),
     personalAgent: createDefaultPersonalAgent(),
     botMessages: createDefaultBotMessages(),
+    documents: [],
   };
 }

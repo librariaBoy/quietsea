@@ -32,7 +32,7 @@ for (const offTopic of [false, true]) {
       return Response.json({choices:[{message:{content}}]});
     });
     const result = await runPersonalAgentChat({
-      state, agents:[{id:'pi',available:true}], message:'如何对比？',
+      state, agents:[{id:'pi',available:true}], message:'请核查实验数据，对比不同组的结果',
       createAndLaunchQuest(q) {tasks.push(q);return {id:'q'};},
       saveState(){},broadcast(){},
     });

@@ -29,6 +29,16 @@ export interface RecallEvaluation {
   userRecall: string;
 }
 
+export interface AgentModelOption {
+  id: string;
+  label: string;
+  provider?: string;
+  contextWindow?: string;
+  thinking?: boolean | string;
+  images?: boolean;
+  isDefault?: boolean;
+}
+
 export interface AgentInfo {
   id: AgentId;
   name: string;
@@ -42,6 +52,45 @@ export interface AgentInfo {
   version?: string;
   activeCount: number;
   defaultFast?: boolean;
+  defaultModel?: string;
+  selectedModel?: string;
+  models?: AgentModelOption[];
+}
+
+export interface DocumentTocItem {
+  level: number;
+  title: string;
+  page: number;
+}
+
+export interface DocumentMeta {
+  id: string;
+  name: string;
+  title: string;
+  kind: 'pdf' | 'markdown' | 'text' | 'code';
+  storedFileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  pageCount: number;
+  charCount: number;
+  hasText: boolean;
+  extractor: string;
+  toc: DocumentTocItem[];
+  summary?: string;
+  mainlineId?: string;
+  createdAt: number;
+}
+
+export interface DocumentPage {
+  page: number;
+  text: string;
+  charCount: number;
+}
+
+export interface DocumentSearchHit {
+  page: number;
+  score: number;
+  snippet: string;
 }
 
 export interface MainlineStep {
@@ -49,6 +98,7 @@ export interface MainlineStep {
   title: string;
   description: string;
   durationMin: number;
+  pageRef?: string;
   done: boolean;
   note?: string;
 }
@@ -74,6 +124,7 @@ export interface MainlineGoal {
   completedAt?: number;
   steps: MainlineStep[];
   suggestedQuests: SuggestedQuest[];
+  documentIds?: string[];
 }
 
 export interface QuizChallenge {
@@ -113,6 +164,7 @@ export interface SideQuest {
   question: string;
   agent: AgentId;
   mode: ExploreMode;
+  selectedModel?: string;
   track?: TaskTrack;
   status: QuestStatus;
   createdAt: number;
@@ -156,6 +208,8 @@ export interface SideQuest {
   merged?: boolean;
   mergedAt?: number;
   mergeNote?: string;
+  docIds?: string[];
+  focusPage?: number;
 }
 
 export interface OceanState {
@@ -216,6 +270,7 @@ export interface AutomationConfig {
   enabled: boolean;
   dailyTime: string; // "HH:MM" local 24h time
   agent: AgentId;
+  model?: string;
   tracks: TaskTrack[];
   lastRunDate?: string; // "YYYY-MM-DD"
   lastRunAt?: number;
@@ -234,6 +289,7 @@ export interface PersonalAgentConfig {
   role: string;
   systemPrompt: string;
   backend: BotBackend;
+  cliModels?: Partial<Record<AgentId, string>>;
   allowedWorkers: AgentId[];
   autoDispatch: boolean;
   includeMemoryContext: boolean;
@@ -264,6 +320,7 @@ export interface BotMessage {
   source?: 'ui' | 'api';
   delegations?: BotDelegationRecord[];
   error?: string;
+  docIds?: string[];
 }
 
 export interface AppState {
@@ -276,6 +333,8 @@ export interface AppState {
   automation: AutomationConfig;
   personalAgent: PersonalAgentConfig;
   botMessages: BotMessage[];
+  documents?: DocumentMeta[];
+  agentModels?: Partial<Record<AgentId, string>>;
   cwd: string;
 }
 
@@ -369,7 +428,18 @@ export const TRACK_MECHANISM_META: Record<TaskTrack, TrackMechanismMeta> = {
 export type NoiseState = 'quiet' | 'spike' | 'noisy';
 
 export interface ServerEventMessage {
-  type: 'snapshot' | 'quest_updated' | 'quest_event' | 'ocean_updated' | 'mainline_updated' | 'agents_updated';
+  type:
+    | 'snapshot'
+    | 'quest_updated'
+    | 'quest_deleted'
+    | 'quest_event'
+    | 'ocean_updated'
+    | 'mainline_updated'
+    | 'mainline_deleted'
+    | 'agents_updated'
+    | 'documents_updated'
+    | 'bot_updated'
+    | 'automation_updated';
   payload: unknown;
 }
 

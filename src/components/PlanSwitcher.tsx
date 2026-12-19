@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Plus } from 'lucide-react';
+import { Check, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import type { MainlineGoal, TaskTrack } from '../types';
 import { TRACK_META } from '../types';
 import './PlanSwitcher.css';
@@ -8,6 +8,7 @@ interface PlanSwitcherProps {
   plans: MainlineGoal[];
   activePlan: MainlineGoal | null;
   onSelect: (id: string) => void;
+  onDelete?: (id: string) => Promise<void>;
   onCreateNew: () => void;
 }
 
@@ -15,9 +16,11 @@ export const PlanSwitcher: React.FC<PlanSwitcherProps> = ({
   plans,
   activePlan,
   onSelect,
+  onDelete,
   onCreateNew,
 }) => {
   const [open, setOpen] = useState(false);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -97,6 +100,38 @@ export const PlanSwitcher: React.FC<PlanSwitcherProps> = ({
                   <span className="ps-item-check">
                     {active && <Check size={14} strokeWidth={2.5} />}
                   </span>
+                  {onDelete && plans.length > 1 && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className={`ps-item-del ${confirmId === plan.id ? 'confirm' : ''}`}
+                      title={confirmId === plan.id ? '再次点击确认删除此主线' : '删除此主线'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirmId !== plan.id) {
+                          setConfirmId(plan.id);
+                          window.setTimeout(() => setConfirmId((p) => (p === plan.id ? null : p)), 3500);
+                          return;
+                        }
+                        setConfirmId(null);
+                        void onDelete(plan.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (confirmId === plan.id) {
+                            setConfirmId(null);
+                            void onDelete(plan.id);
+                          } else {
+                            setConfirmId(plan.id);
+                          }
+                        }
+                      }}
+                    >
+                      {confirmId === plan.id ? '删?' : <Trash2 size={12} />}
+                    </span>
+                  )}
                 </button>
               );
             })}

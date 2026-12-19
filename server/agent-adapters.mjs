@@ -1,10 +1,277 @@
 import { spawn, execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const execFileAsync = promisify(execFile);
+const MODEL_CACHE_TTL_MS = 60_000;
+const modelCatalogCache = new Map(); // agentId -> { ts, models, defaultModel }
+
+export function sanitizeModelId(raw) {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 140) return undefined;
+  if (trimmed.startsWith('-')) return undefined;
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function formatContextWindow(tokens) {
+  const num = Number(tokens);
+  if (!Number.isFinite(num) || num <= 0) return undefined;
+  if (num >= 1_000_000) {
+    const m = num / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (num >= 1_000) {
+    return `${Math.round(num / 1_000)}K`;
+  }
+  return String(num);
+}
+
+function stripThinkingSuffix(modelId) {
+  if (!modelId) return '';
+  return modelId.replace(/:(off|minimal|low|medium|high|xhigh|max|ultra)$/i, '');
+}
+
+function readJsonSafe(filePath) {
+  try {
+    if (!existsSync(filePath)) return null;
+    return JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export function readAgentDefaultModel(agentId) {
+  try {
+    if (agentId === 'pi') {
+      const cfg = readJsonSafe(join(homedir(), '.pi', 'agent', 'settings.json'));
+      if (!cfg) return undefined;
+      const model = typeof cfg.defaultModel === 'string' ? cfg.defaultModel.trim() : typeof cfg.model === 'string' ? cfg.model.trim() : '';
+      const provider = typeof cfg.defaultProvider === 'string' ? cfg.defaultProvider.trim() : '';
+      if (!model) return undefined;
+      if (provider && !model.startsWith(`${provider}/`)) {
+        return sanitizeModelId(`${provider}/${model}`);
+      }
+      return sanitizeModelId(model);
+    }
+
+    if (agentId === 'omp') {
+      const cfgPath = join(homedir(), '.omp', 'agent', 'config.yml');
+      if (!existsSync(cfgPath)) return undefined;
+      const raw = readFileSync(cfgPath, 'utf8');
+      const inlineMatch = raw.match(/^\s*modelRoles\s*:\s*\{[^}]*\bdefault\s*:\s*["']?([^"',}\s]+)["']?/m);
+      if (inlineMatch?.[1]) return sanitizeModelId(inlineMatch[1]);
+      const blockMatch = raw.match(/^\s*modelRoles\s*:\s*\n((?:[ \t]+.*\n?)+)/m);
+      if (blockMatch?.[1]) {
+        const defLine = blockMatch[1].match(/^\s+default\s*:\s*["']?([^"'\s#]+)["']?/m);
+        if (defLine?.[1]) return sanitizeModelId(defLine[1]);
+      }
+      return undefined;
+    }
+
+    if (agentId === 'codex') {
+      const cfgPath = join(homedir(), '.codex', 'config.toml');
+      if (!existsSync(cfgPath)) return undefined;
+      const raw = readFileSync(cfgPath, 'utf8');
+      const lines = raw.split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('[')) break; // top-level keys only
+        const match = trimmed.match(/^model\s*=\s*["']([^"']+)["']/);
+        if (match?.[1]) return sanitizeModelId(match[1]);
+      }
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function readCodexProvider() {
+  try {
+    const cfgPath = join(homedir(), '.codex', 'config.toml');
+    if (!existsSync(cfgPath)) return 'openai';
+    const raw = readFileSync(cfgPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('[')) break;
+      const match = trimmed.match(/^model_provider\s*=\s*["']([^"']+)["']/);
+      if (match?.[1]) return match[1].trim();
+    }
+  } catch {
+    // ignore
+  }
+  return 'openai';
+}
+
+export function parsePiListModels(stdout, defaultModel) {
+  const models = [];
+  const seen = new Set();
+  const baseDefault = stripThinkingSuffix(defaultModel);
+  const lines = String(stdout || '').split(/\r?\n/);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || /^provider\s+model\b/i.test(line) || /^[-─]+/.test(line)) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length < 2) continue;
+    const [provider, modelId, contextWindow, , thinking, images] = cols;
+    const fullId = sanitizeModelId(provider ? `${provider}/${modelId}` : modelId);
+    if (!fullId || seen.has(fullId)) continue;
+    seen.add(fullId);
+    models.push({
+      id: fullId,
+      label: modelId,
+      provider: provider || undefined,
+      contextWindow: contextWindow && contextWindow !== '-' ? contextWindow : undefined,
+      thinking: thinking === 'yes' ? true : thinking === 'no' ? false : undefined,
+      images: images === 'yes' ? true : images === 'no' ? false : undefined,
+      isDefault: Boolean(defaultModel && (fullId === defaultModel || fullId === baseDefault || modelId === defaultModel)),
+    });
+  }
+  if (defaultModel && !models.some((m) => m.isDefault)) {
+    const slashIdx = defaultModel.indexOf('/');
+    models.unshift({
+      id: defaultModel,
+      label: slashIdx > 0 ? defaultModel.slice(slashIdx + 1) : defaultModel,
+      provider: slashIdx > 0 ? defaultModel.slice(0, slashIdx) : undefined,
+      isDefault: true,
+    });
+  }
+  models.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+  return models;
+}
+
+export function parseOmpModelsJson(stdout, defaultModel) {
+  let parsed;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return defaultModel ? [{ id: defaultModel, label: defaultModel, isDefault: true }] : [];
+  }
+  const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.models) ? parsed.models : [];
+  const models = [];
+  const seen = new Set();
+  const baseDefault = stripThinkingSuffix(defaultModel);
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const provider = typeof item.provider === 'string' ? item.provider.trim() : '';
+    const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+    const selector = sanitizeModelId(
+      typeof item.selector === 'string' && item.selector.trim()
+        ? item.selector
+        : provider && rawId
+        ? `${provider}/${rawId}`
+        : rawId,
+    );
+    if (!selector || seen.has(selector)) continue;
+    seen.add(selector);
+    const thinking = Array.isArray(item.thinking) && item.thinking.length > 0
+      ? item.thinking.join(', ')
+      : typeof item.reasoning === 'boolean'
+      ? item.reasoning
+      : undefined;
+    const isDefault = Boolean(
+      defaultModel && (selector === defaultModel || selector === baseDefault || rawId === baseDefault),
+    );
+    models.push({
+      id: selector,
+      label: rawId || selector,
+      provider: provider || undefined,
+      contextWindow: formatContextWindow(item.contextWindow),
+      thinking,
+      images: Array.isArray(item.input) ? item.input.includes('image') : undefined,
+      isDefault,
+    });
+  }
+  if (defaultModel && !models.some((m) => m.id === defaultModel)) {
+    const slashIdx = defaultModel.indexOf('/');
+    models.unshift({
+      id: defaultModel,
+      label: slashIdx > 0 ? defaultModel.slice(slashIdx + 1) : defaultModel,
+      provider: slashIdx > 0 ? defaultModel.slice(0, slashIdx) : undefined,
+      isDefault: true,
+    });
+  }
+  models.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+  return models;
+}
+
+export function listCodexModels(defaultModel) {
+  const provider = readCodexProvider();
+  const cache = readJsonSafe(join(homedir(), '.codex', 'models_cache.json'));
+  const rawList = Array.isArray(cache?.models) ? cache.models : [];
+  const listed = rawList.filter((m) => m && typeof m.slug === 'string' && m.visibility !== 'hide');
+  const source = listed.length > 0 ? listed : rawList.filter((m) => m && typeof m.slug === 'string');
+  source.sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999));
+
+  const models = [];
+  const seen = new Set();
+  for (const m of source) {
+    const id = sanitizeModelId(m.slug);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    models.push({
+      id,
+      label: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim() : id,
+      provider,
+      contextWindow: formatContextWindow(m.context_window),
+      thinking:
+        typeof m.default_reasoning_level === 'string' && m.default_reasoning_level.trim()
+          ? m.default_reasoning_level.trim()
+          : undefined,
+      isDefault: Boolean(defaultModel && id === defaultModel),
+    });
+  }
+  if (defaultModel && !models.some((m) => m.id === defaultModel)) {
+    models.unshift({
+      id: defaultModel,
+      label: defaultModel,
+      provider,
+      isDefault: true,
+    });
+  }
+  models.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)));
+  return models;
+}
+
+export async function listAgentModels(agentId, binPath, { forceRefresh = false } = {}) {
+  const now = Date.now();
+  const cached = modelCatalogCache.get(agentId);
+  if (!forceRefresh && cached && now - cached.ts < MODEL_CACHE_TTL_MS) {
+    return { models: cached.models, defaultModel: cached.defaultModel };
+  }
+
+  const defaultModel = readAgentDefaultModel(agentId);
+  let models = [];
+  try {
+    if (agentId === 'codex') {
+      models = listCodexModels(defaultModel);
+    } else if (agentId === 'pi' && binPath) {
+      const { stdout } = await execFileAsync(binPath, ['--list-models'], {
+        env: buildEnhancedEnv(),
+        timeout: 8000,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      models = parsePiListModels(stdout, defaultModel);
+    } else if (agentId === 'omp' && binPath) {
+      const { stdout } = await execFileAsync(binPath, ['models', '--json'], {
+        env: buildEnhancedEnv(),
+        timeout: 8000,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      models = parseOmpModelsJson(stdout, defaultModel);
+    }
+  } catch {
+    models = defaultModel ? [{ id: defaultModel, label: defaultModel, isDefault: true }] : [];
+  }
+
+  modelCatalogCache.set(agentId, { ts: now, models, defaultModel });
+  return { models, defaultModel };
+}
 
 const AGENT_DEFS = {
   pi: {
@@ -95,24 +362,29 @@ async function resolveBinary(agentId) {
   return null;
 }
 
-export async function detectAgents(activeCounts = {}) {
+export async function detectAgents(activeCounts = {}, { forceRefresh = false } = {}) {
   const ids = Object.keys(AGENT_DEFS);
   const results = await Promise.all(
     ids.map(async (id) => {
       const def = AGENT_DEFS[id];
       const binPath = await resolveBinary(id);
       let version = undefined;
+      let catalog = { models: [], defaultModel: undefined };
       if (binPath) {
-        try {
-          const { stdout, stderr } = await execFileAsync(binPath, ['--version'], {
+        const [verOut, catOut] = await Promise.all([
+          execFileAsync(binPath, ['--version'], {
             env: buildEnhancedEnv(),
             timeout: 4000,
-          });
-          const raw = (stdout || stderr || '').trim().split('\n')[0] || '';
-          version = raw.replace(/^.*?(\d+\.\d+\.\d+).*$/, '$1') || raw.slice(0, 24);
-        } catch {
-          version = 'installed';
-        }
+          })
+            .then(({ stdout, stderr }) => {
+              const raw = (stdout || stderr || '').trim().split('\n')[0] || '';
+              return raw.replace(/^.*?(\d+\.\d+\.\d+).*$/, '$1') || raw.slice(0, 24);
+            })
+            .catch(() => 'installed'),
+          listAgentModels(id, binPath, { forceRefresh }),
+        ]);
+        version = verOut;
+        catalog = catOut;
       }
       return {
         id: def.id,
@@ -127,13 +399,16 @@ export async function detectAgents(activeCounts = {}) {
         version,
         activeCount: activeCounts[id] || 0,
         defaultFast: def.defaultFast,
+        defaultModel: catalog.defaultModel,
+        models: catalog.models,
       };
     }),
   );
   return results;
 }
 
-export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
+export function buildInvocation(agentId, binPath, prompt, mode, cwd, model) {
+  const safeModel = sanitizeModelId(model);
   if (agentId === 'pi') {
     const args = [
       '-p',
@@ -145,6 +420,9 @@ export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
       '--no-mcp',
       '--no-context-files',
     ];
+    if (safeModel) {
+      args.push('--model', safeModel);
+    }
     if (mode === 'readonly') {
       args.push('--tools', 'read,grep,find,ls');
     } else {
@@ -154,7 +432,7 @@ export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
     return {
       bin: binPath,
       args,
-      preview: `pi -p --mode json --no-session ${mode === 'readonly' ? '--tools read,grep,find,ls' : '--no-tools'} "..."`,
+      preview: `pi -p --mode json --no-session ${safeModel ? `--model ${safeModel} ` : ''}${mode === 'readonly' ? '--tools read,grep,find,ls' : '--no-tools'} "..."`,
     };
   }
 
@@ -171,6 +449,9 @@ export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
       '--max-time',
       '90',
     ];
+    if (safeModel) {
+      args.push('--model', safeModel);
+    }
     if (mode === 'readonly') {
       args.push('--no-tools', '--tools', 'read,grep,glob');
     } else {
@@ -180,7 +461,7 @@ export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
     return {
       bin: binPath,
       args,
-      preview: `omp -p --mode json --no-session ${mode === 'readonly' ? '--no-tools --tools read,grep,glob' : '--no-tools'} "..."`,
+      preview: `omp -p --mode json --no-session ${safeModel ? `--model ${safeModel} ` : ''}${mode === 'readonly' ? '--no-tools --tools read,grep,glob' : '--no-tools'} "..."`,
     };
   }
 
@@ -194,12 +475,15 @@ export function buildInvocation(agentId, binPath, prompt, mode, cwd) {
       '--json',
       '-C',
       cwd,
-      prompt,
     ];
+    if (safeModel) {
+      args.push('-m', safeModel);
+    }
+    args.push(prompt);
     return {
       bin: binPath,
       args,
-      preview: `codex exec --skip-git-repo-check --ephemeral -s read-only --json "..."`,
+      preview: `codex exec --skip-git-repo-check --ephemeral -s read-only --json ${safeModel ? `-m ${safeModel} ` : ''}"..."`,
     };
   }
 
@@ -236,6 +520,7 @@ export async function runAgentTask({
   agent,
   prompt,
   mode = 'knowledge',
+  model,
   cwd,
   timeoutMs = 110000,
   signal,
@@ -246,7 +531,8 @@ export async function runAgentTask({
     throw new Error(`本机未找到 ${agent} CLI，请确认已安装并在 PATH 中可用。`);
   }
 
-  const invocation = buildInvocation(agent, binPath, prompt, mode, cwd);
+  const safeModel = sanitizeModelId(model);
+  const invocation = buildInvocation(agent, binPath, prompt, mode, cwd, safeModel);
   const startedAt = Date.now();
 
   onEvent?.({
@@ -326,7 +612,8 @@ export async function runAgentTask({
           const now = Date.now();
           if (now - lastThinkingEmit > 450) {
             lastThinkingEmit = now;
-            const snippet = thinkingBuf.replace(/\s+/g, ' ').trim().slice(-140);
+            const clean = thinkingBuf.replace(/\s+/g, ' ').trim();
+            const snippet = clean.length > 140 ? `…${clean.slice(-140)}` : clean;
             onEvent?.({
               kind: 'thinking',
               status: 'working',
@@ -486,7 +773,8 @@ export async function runAgentTask({
             title: '只读检查完成，继续汇总',
           });
         } else if (it.type === 'reasoning' && typeof it.text === 'string') {
-          const snippet = it.text.replace(/\s+/g, ' ').trim().slice(-140);
+          const clean = it.text.replace(/\s+/g, ' ').trim();
+          const snippet = clean.length > 140 ? `…${clean.slice(-140)}` : clean;
           onEvent?.({
             kind: 'thinking',
             status: 'working',
@@ -567,7 +855,7 @@ export async function runAgentTask({
       resolve({
         text: finalText,
         durationMs: Date.now() - startedAt,
-        model: model || (agent === 'codex' ? 'codex-cli' : agent),
+        model: model || safeModel || (agent === 'codex' ? 'codex-cli' : agent),
         usage,
         commandPreview: invocation.preview,
       });
@@ -575,8 +863,11 @@ export async function runAgentTask({
   });
 }
 
-export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study' }) {
+export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study', docContext = '' }) {
   const safeTrack = track === 'research' || track === 'project' ? track : 'study';
+  const docBlock = docContext
+    ? `\n\n已关联参考文档摘录（引用具体观点/数字/公式时请标注页码，如「第 X 页」；摘录未涵盖的细节请明确写「摘录中未提及」，禁止编造）：\n${docContext}\n`
+    : '';
   const modeHint =
     mode === 'readonly'
       ? '如当前工作区与问题直接相关，可使用只读工具核查；若为通用问题，请直接基于知识回答，不要修改任何文件。'
@@ -586,10 +877,10 @@ export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study
     return `你是 QuietSea（静界）中的 AI 科研探索伙伴。用户正在推进主线研究课题「${mainlineTitle || '自主科研'}」，把一个「研究假设 / 文献调研」副本派你在后台执行「搜集资料、设计对比实验」，不要打断他的主线节奏。
 
 研究副本：${question}
-说明：${modeHint}
+说明：${modeHint}${docBlock}
 
 请你用中文输出两部分内容：
-1. 先输出结构清晰的 Markdown **研究发现、实验结果 / 实验设计报告**（控制在 300~580 字左右）：必须包含「研究假设」「核心变量（自变量/因变量/控制变量）」「对比项与基线（Baseline）」「关键指标或预期发现」「潜在混淆因素与局限性」。
+1. 先输出结构清晰的 Markdown **研究发现、实验结果 / 实验设计报告**（控制在 300~650 字左右）：必须包含「研究假设」「核心变量（自变量/因变量/控制变量）」「对比项与基线（Baseline）」「关键指标或预期发现」「潜在混淆因素与局限性」；若有参考文档，请明确标注页码并区分「论文声称 vs 实验证据 vs 局限/待核查」。
 2. 在回答的**最后**严格附带一个 fenced 代码块 \`\`\`quietsea_json ... \`\`\`，内容为合法 JSON（不要有多余注释或尾随逗号），格式如下：
 \`\`\`quietsea_json
 {
@@ -609,10 +900,10 @@ export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study
     return `你是 QuietSea（静界）中的 AI 工程探索伙伴。用户正在推进主线项目目标「${mainlineTitle || '项目开发'}」，把一个「技术选型 / 方案验证」副本派你在后台执行「编写原型、测试方案」，不要打断他的主线节奏。
 
 技术副本：${question}
-说明：${modeHint}
+说明：${modeHint}${docBlock}
 
 请你用中文输出两部分内容：
-1. 先输出结构清晰的 Markdown **代码骨架与技术报告**（控制在 300~580 字左右）：必须包含「方案选型结论与权衡」「最小原型代码骨架或关键实现步骤」「边界条件与异常路径」「测试与验证方式（如何证明功能满足需求）」。
+1. 先输出结构清晰的 Markdown **代码骨架与技术报告**（控制在 300~620 字左右）：必须包含「方案选型结论与权衡」「最小原型代码骨架或关键实现步骤」「边界条件与异常路径」「测试与验证方式（如何证明功能满足需求）」。
 2. 在回答的**最后**严格附带一个 fenced 代码块 \`\`\`quietsea_json ... \`\`\`，内容为合法 JSON（不要有多余注释或尾随逗号），格式如下：
 \`\`\`quietsea_json
 {
@@ -631,10 +922,10 @@ export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study
   return `你是 QuietSea（静界）中的 AI 学习探索伙伴。学生正在专注主线学习目标「${mainlineTitle || '自主学习'}」，临时冒出一个「衍生知识点」副本，派你在后台做「知识讲解」，不要打断他的主线节奏。
 
 衍生知识点：${question}
-说明：${modeHint}
+说明：${modeHint}${docBlock}
 
 请你用中文输出两部分内容：
-1. 先输出结构清晰的 Markdown **知识卡片**（控制在 250~520 字左右，含直觉类比、核心原理、易错边界，必要时给一个简短代码/公式示例，避免空话）。
+1. 先输出结构清晰的 Markdown **知识卡片**（控制在 250~560 字左右，含直觉类比、核心原理、易错边界，必要时给一个简短代码/公式示例，避免空话）。
 2. 在回答的**最后**严格附带一个 fenced 代码块 \`\`\`quietsea_json ... \`\`\`，内容为合法 JSON（不要有多余注释或尾随逗号），格式如下：
 \`\`\`quietsea_json
 {
@@ -658,6 +949,7 @@ export function buildQuestFollowUpPrompt({
   mode,
   track = 'study',
   relevantMemories = [],
+  docContext = '',
 }) {
   const modeHint =
     mode === 'readonly'
@@ -671,11 +963,14 @@ export function buildQuestFollowUpPrompt({
   const memText = relevantMemories.length
     ? relevantMemories.map((m) => `- ${m.title}`).join('\n')
     : '';
+  const docBlock = docContext
+    ? `\n已关联参考文档摘录（引用请注明页码，禁止编造摘录外内容）：\n${docContext}\n`
+    : '';
 
   return `你是 QuietSea（静界）中正在与用户连续对话的 AI 助手。
 当前场景：${trackLabel}｜主线：「${mainlineTitle || '自主学习'}」
 原始支线问题：${question}
-${memText ? `相关历史记忆/易混淆点：\n${memText}\n` : ''}
+${memText ? `相关历史记忆/易混淆点：\n${memText}\n` : ''}${docBlock}
 工具约束：${modeHint}
 
 最近对话上下文：
@@ -687,7 +982,7 @@ ${userMessage}
 请直接用中文 Markdown 回复（支持 $...$ 和 $$...$$ LaTeX 公式、代码与表格），简洁切中重点，不要再输出 quietsea_json 代码块。`;
 }
 
-export function buildMainlinePrompt({ goal, totalMinutes, track = 'study' }) {
+export function buildMainlinePrompt({ goal, totalMinutes, track = 'study', docContext = '' }) {
   const trackGuide =
     track === 'project'
       ? '这是「个人项目/工程开发」主线。步骤应围绕范围收敛、核心实现/Bug 定位、端到端验证与沉淀；衍生副本可含代码只读排查（"readonly"）或技术选型对比（"knowledge"）。'
@@ -695,11 +990,15 @@ export function buildMainlinePrompt({ goal, totalMinutes, track = 'study' }) {
       ? '这是「科研任务/论文复现」主线。步骤应围绕 Research Question、假设拆解、公平对照/消融实验与结论风险沉淀；衍生副本应包含审稿人质询、指标显著性或实验矩阵设计。'
       : '这是「课程学习/答辩准备」主线。步骤应围绕核心概念直觉、关键结构推演、常见误区与模拟验收；衍生副本拦截容易让人陷入知识套娃的支线问题。';
 
+  const docSection = docContext
+    ? `\n参考文档内容（请严格依据文档真实标题、目录结构与页码来规划具体步骤，不要编造不存在的章节或结果！步骤 description 中注明建议阅读页码，如「阅读第 4–6 页」，且每条 description 控制在 120 字以内以保证完整可读；系统会自动把文档摘录注入后台问答，所以针对论文内容的 suggestedQuests 请优先使用 recommendedMode: "knowledge"）：\n${docContext}\n`
+    : '';
+
   return `你是 QuietSea（静界）的自主任务规划伙伴。请将用户的目标拆解为一条清晰的「主线任务」（让人专注推进）和 3 个「推荐衍生副本」（适合派 AI Agent 在后台探索的支线）。
 
 场景类型：${track}（${trackGuide}）
 目标内容：${goal}
-计划时长：${totalMinutes} 分钟
+计划时长：${totalMinutes} 分钟${docSection}
 
 请**只输出**一段合法 JSON（可以使用 \`\`\`json 代码块包裹，不要额外寒暄）：
 {
@@ -707,8 +1006,9 @@ export function buildMainlinePrompt({ goal, totalMinutes, track = 'study' }) {
   "steps": [
     {
       "title": "步骤标题（6~14字）",
-      "description": "一句话说明这一步具体做什么、怎样算完成",
-      "durationMin": 20
+      "description": "一句话说明这一步具体做什么、怎样算完成（若有参考论文请标明页码范围）",
+      "durationMin": 20,
+      "pageRef": "p.1-3"
     }
   ],
   "suggestedQuests": [
@@ -722,7 +1022,7 @@ export function buildMainlinePrompt({ goal, totalMinutes, track = 'study' }) {
 }
 
 约束：
-- steps 数量为 4 个，durationMin 之和约等于 ${totalMinutes}。
+- steps 数量为 4~6 个（长篇论文建议 5~6 步），durationMin 之和约等于 ${totalMinutes}。pageRef 可选（无文档可省略）。
 - suggestedQuests 数量为 3 个，recommendedAgent 只能从 "pi"（快速概念/清单/测验）、"omp"（结构整理/对比/审稿视角）、"codex"（代码排查/模拟/统计验证）中选择，尽量覆盖不同伙伴。
 - recommendedMode 只能从 "knowledge"（纯知识探索）或 "readonly"（只读检查当前工作区文件）中选择。`;
 }
@@ -881,6 +1181,7 @@ export function buildTriagePrompt({
   track = 'study',
   relevantMemories = [],
   weakConcepts = [],
+  docContext = '',
 }) {
   const memText =
     relevantMemories.length > 0
@@ -890,6 +1191,9 @@ export function buildTriagePrompt({
     weakConcepts.length > 0
       ? weakConcepts.map((w) => `- ${w.question}（${w.masteryLevel}${w.latestMisconception ? `，曾混淆：${w.latestMisconception}` : ''}）`).join('\n')
       : '（暂无记录薄弱点）';
+  const docBlock = docContext
+    ? `\n已关联参考文档摘录（essential 解释请基于此摘录并标明页码；禁止编造）：\n${docContext}\n`
+    : '';
 
   return `你是 QuietSea（静界）的「防知识套娃守门员」。当其他 AI 都在迎合地长篇回答每一个问题时，你的职责是**克制地帮用户判断：现在值不值得问这个问题？**
 
@@ -903,7 +1207,7 @@ ${memText}
 
 用户历史薄弱知识点：
 ${weakText}
-
+${docBlock}
 用户刚刚冒出的疑问：
 ${question}
 
@@ -985,12 +1289,14 @@ export function parseMainlineOutput(rawText, goal, totalMinutes) {
   }
 
   const perStep = Math.max(10, Math.round(totalMinutes / Math.max(1, parsed.steps.length)));
-  const steps = parsed.steps.slice(0, 5).map((s, idx) => ({
+  const steps = parsed.steps.slice(0, 6).map((s, idx) => ({
     id: `step-${Date.now()}-${idx}`,
     title: String(s?.title || `主线步骤 ${idx + 1}`).slice(0, 40),
-    description: String(s?.description || '完成本阶段核心概念理解并留下一句话笔记。').slice(0, 120),
-    durationMin: Number(s?.durationMin) > 0 ? Math.min(120, Math.round(Number(s.durationMin))) : perStep,
+    description: String(s?.description || '完成本阶段核心概念理解并留下一句话笔记。').slice(0, 320),
+    durationMin: Number(s?.durationMin) > 0 ? Math.min(180, Math.round(Number(s.durationMin))) : perStep,
+    pageRef: typeof s?.pageRef === 'string' && s.pageRef.trim() ? s.pageRef.trim().slice(0, 24) : undefined,
     done: false,
+    note: '',
   }));
 
   const validAgents = new Set(['pi', 'omp', 'codex']);

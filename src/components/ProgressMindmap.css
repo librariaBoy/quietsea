@@ -178,7 +178,7 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 280px;
-  max-height: 68vh;
+  max-height: min(68vh, calc(86vh - 155px));
   overflow: auto;
   background-color: var(--bg-input);
   background-image: radial-gradient(rgba(190, 224, 240, 0.07) 1px, transparent 1px);
@@ -888,3 +888,29 @@
     transition: none;
   }
 }
+
+.pm-points {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.pm-points span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-muted);
+  padding-left: 10px;
+  border-left: 2px solid var(--border-subtle);
+}
+.pm-points span:first-child {
+  font-weight: 600;
+  color: var(--text-main);
+  border-color: var(--aqua);
+}
+.pm-leaf-node.state-parked { border-style: dashed; }

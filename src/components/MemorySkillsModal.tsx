@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { MarkdownMath } from './MarkdownMath';
 import { CustomSelect } from './CustomSelect';
+import { ModelSelect } from './ModelSelect';
 import {
   X,
   Clock,
@@ -34,8 +35,8 @@ interface MemorySkillsModalProps {
   memories: MemoryItem[];
   skills: SkillItem[];
   agents: AgentInfo[];
-  onSaveConfig: (patch: Partial<Pick<AutomationConfig, 'enabled' | 'dailyTime' | 'agent' | 'tracks'>>) => Promise<void>;
-  onRunNow: (agent?: AgentId) => Promise<void>;
+  onSaveConfig: (patch: Partial<Pick<AutomationConfig, 'enabled' | 'dailyTime' | 'agent' | 'model' | 'tracks'>>) => Promise<void>;
+  onRunNow: (agent?: AgentId, model?: string) => Promise<void>;
   onAddMemory: (payload: { track: TaskTrack; title: string; content: string; tags: string }) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
   onDeleteSkill: (id: string) => Promise<void>;
@@ -205,7 +206,7 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
                       className="cs-full"
                       ariaLabel="执行蒸馏的 Agent"
                       value={automation.agent}
-                      onChange={(val) => void onSaveConfig({ agent: val as AgentId })}
+                      onChange={(val) => void onSaveConfig({ agent: val as AgentId, model: '' })}
                       options={agents.map((a) => ({
                         value: a.id,
                         label: `${a.emoji} ${a.name}`,
@@ -214,6 +215,25 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
                       }))}
                     />
                   </label>
+
+                  <div className="sc-field">
+                    <span>蒸馏模型</span>
+                    {(() => {
+                      const autoAgentInfo = agents.find((a) => a.id === automation.agent);
+                      return (
+                        <ModelSelect
+                          full
+                          align="right"
+                          ariaLabel="选择蒸馏模型"
+                          value={automation.model || ''}
+                          models={autoAgentInfo?.models}
+                          defaultLabel={autoAgentInfo?.selectedModel ? '跟随全局默认' : 'CLI 默认'}
+                          defaultHint={autoAgentInfo?.selectedModel || autoAgentInfo?.defaultModel}
+                          onChange={(model) => void onSaveConfig({ model })}
+                        />
+                      );
+                    })()}
+                  </div>
 
                   <div className="sc-field">
                     <span>下次自动执行</span>
@@ -232,7 +252,7 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
                     type="button"
                     className="primary-btn-sm"
                     disabled={automation.isRunning}
-                    onClick={() => void onRunNow(automation.agent)}
+                    onClick={() => void onRunNow(automation.agent, automation.model || undefined)}
                   >
                     {automation.isRunning ? (
                       <>

@@ -1,11 +1,12 @@
 import http from 'node:http';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import {
   detectAgents,
   runAgentTask,
+  sanitizeModelId,
   buildQuestPrompt,
   buildQuestFollowUpPrompt,
   buildMainlinePrompt,
@@ -33,6 +34,17 @@ import {
   sanitizePersonalAgent,
   sanitizeStateForClient,
 } from './personal-agent.mjs';
+import {
+  MAX_UPLOAD_BYTES,
+  buildDocumentContext,
+  deleteDocumentFiles,
+  loadDocumentParsed,
+  renderPdfPageImage,
+  resolveDocsForContext,
+  resolveDocumentFilePath,
+  saveAndParseDocument,
+  searchDocumentPages,
+} from './documents.mjs';
 
 const PORT = Number(process.env.PORT || 4310);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -68,13 +80,25 @@ function getActiveCounts() {
   return counts;
 }
 
-async function refreshAgents() {
+function resolveAgentModel(agentId, explicitModel) {
+  return sanitizeModelId(explicitModel) || sanitizeModelId(state.agentModels?.[agentId]);
+}
+
+function attachSelectedModels(agents) {
+  return agents.map((a) => ({
+    ...a,
+    selectedModel: sanitizeModelId(state.agentModels?.[a.id]),
+  }));
+}
+
+async function refreshAgents({ forceRefresh = false } = {}) {
   const counts = getActiveCounts();
-  if (cachedAgents.length === 0) {
-    cachedAgents = await detectAgents(counts);
+  if (cachedAgents.length === 0 || forceRefresh) {
+    cachedAgents = await detectAgents(counts, { forceRefresh });
   } else {
     cachedAgents = cachedAgents.map((a) => ({ ...a, activeCount: counts[a.id] || 0 }));
   }
+  cachedAgents = attachSelectedModels(cachedAgents);
   return cachedAgents;
 }
 
@@ -112,6 +136,77 @@ async function readJsonBody(req) {
   }
 }
 
+async function readBinaryBody(req, maxBytes = MAX_UPLOAD_BYTES) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw new Error(`文件超过大小上限（最大 ${Math.round(maxBytes / 1024 / 1024)}MB）`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function serveDocumentFile(req, res, docMeta) {
+  const filePath = resolveDocumentFilePath(docMeta);
+  if (!filePath) return sendJson(res, 404, { error: '文档文件不存在' });
+  const stat = statSync(filePath);
+  const total = stat.size;
+  const contentType = docMeta.mimeType || 'application/octet-stream';
+  const safeDispName = encodeURIComponent(docMeta.name || docMeta.storedFileName);
+  const baseHeaders = {
+    'Content-Type': contentType,
+    'Content-Disposition': `inline; filename*=UTF-8''${safeDispName}`,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'private, max-age=3600',
+  };
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+    const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+    if (match) {
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(total - 1, Number(match[2])) : total - 1;
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && end < total) {
+        res.writeHead(206, {
+          ...baseHeaders,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Content-Length': end - start + 1,
+        });
+        createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+    }
+  }
+
+  res.writeHead(200, { ...baseHeaders, 'Content-Length': total });
+  createReadStream(filePath).pipe(res);
+}
+
+function attachDocsToMainline(mainline, docIds) {
+  if (!mainline || !Array.isArray(docIds) || docIds.length === 0) return;
+  mainline.documentIds = Array.isArray(mainline.documentIds) ? mainline.documentIds : [];
+  for (const rawId of docIds) {
+    const doc = (state.documents || []).find((d) => d.id === rawId);
+    if (!doc) continue;
+    if (!mainline.documentIds.includes(doc.id)) {
+      mainline.documentIds.push(doc.id);
+    }
+    if (!doc.mainlineId) doc.mainlineId = mainline.id;
+  }
+}
+
+function joinNoteLines(prev, addition) {
+  const cleanPrev = String(prev || '').trim().replace(/[；;]+$/, '');
+  const cleanAdd = String(addition || '').trim();
+  if (!cleanPrev) return cleanAdd;
+  if (!cleanAdd || cleanPrev.includes(cleanAdd)) return cleanPrev;
+  const sep = /[。！？!?]$/.test(cleanPrev) ? ' ' : '；';
+  return `${cleanPrev}${sep}${cleanAdd}`;
+}
+
 function pushQuestEvent(quest, evt) {
   const entry = {
     id: `ev-${randomUUID().slice(0, 8)}`,
@@ -130,11 +225,23 @@ function launchQuestExecution(quest) {
 
   const mainline = state.mainlines.find((m) => m.id === quest.mainlineId);
   const step = mainline?.steps.find(s => s.id === quest.parentStepId);
+  const attachedDocs = resolveDocsForContext(state, {
+    mainlineId: quest.mainlineId,
+    docIds: quest.docIds,
+  });
+  const docContext = attachedDocs.length > 0
+    ? buildDocumentContext(attachedDocs, `${quest.question} ${step?.title || ''}`, {
+        mode: 'query',
+        maxChars: 6800,
+        focusPage: quest.focusPage,
+      })
+    : '';
   const prompt = buildQuestPrompt({
     question: quest.question,
     mainlineTitle: step ? `${mainline.title} / ${step.title}（${step.description}）` : mainline?.title,
     mode: quest.mode,
     track: mainline?.track || quest.track || 'study',
+    docContext,
   });
 
   quest.status = 'working';
@@ -145,10 +252,12 @@ function launchQuestExecution(quest) {
   refreshAgents().then((agents) => broadcast('agents_updated', agents));
   broadcast('quest_updated', quest);
 
+  const resolvedModel = resolveAgentModel(quest.agent, quest.selectedModel);
   runAgentTask({
     agent: quest.agent,
     prompt,
     mode: quest.mode,
+    model: resolvedModel,
     cwd: state.cwd || DEFAULT_CWD,
     timeoutMs: quest.agent === 'codex' ? 135000 : 95000,
     signal: controller.signal,
@@ -249,17 +358,23 @@ function createAndLaunchQuest({
   question,
   agent = 'pi',
   mode = 'knowledge',
+  model,
   mainlineId,
   parentStepId,
   suggestedId,
+  docIds,
+  focusPage,
   delegatedBy,
   delegationRationale,
 }) {
   const safeAgent = ['pi', 'omp', 'codex'].includes(agent) ? agent : 'pi';
   const safeMode = mode === 'readonly' ? 'readonly' : 'knowledge';
+  const safeModel = sanitizeModelId(model);
   const mlId = mainlineId || state.activeMainlineId || undefined;
   const activeMl = state.mainlines.find((m) => m.id === mlId);
   const currentStep = activeMl?.steps.find((s) => !s.done);
+  const safeDocIds = Array.isArray(docIds) ? docIds.filter((id) => typeof id === 'string' && id) : [];
+  const safePage = Number.isInteger(Number(focusPage)) && Number(focusPage) >= 1 ? Number(focusPage) : undefined;
 
   const quest = {
     id: `q-${randomUUID().slice(0, 8)}`,
@@ -268,12 +383,15 @@ function createAndLaunchQuest({
     question,
     agent: safeAgent,
     mode: safeMode,
+    ...(safeModel ? { selectedModel: safeModel } : {}),
     track: activeMl?.track || 'study',
     status: 'queued',
     createdAt: Date.now(),
     challengeAttempts: 0,
     challengeHintsUsed: 0,
     chestClaimed: false,
+    ...(safeDocIds.length > 0 ? { docIds: safeDocIds } : {}),
+    ...(safePage ? { focusPage: safePage } : {}),
     delegatedBy,
     delegationRationale,
     masteryLevel: 'unverified',
@@ -368,9 +486,207 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'GET' && path === '/api/agents/status') {
-    cachedAgents = await detectAgents(getActiveCounts());
-    broadcast('agents_updated', cachedAgents);
-    return sendJson(res, 200, { agents: cachedAgents });
+    const agents = await refreshAgents({ forceRefresh: true });
+    broadcast('agents_updated', agents);
+    return sendJson(res, 200, { agents });
+  }
+
+  if (method === 'POST' && path === '/api/agents/models') {
+    const body = await readJsonBody(req);
+    const agentId = body.agent;
+    if (!['pi', 'omp', 'codex'].includes(agentId)) {
+      return sendJson(res, 400, { error: '不支持的 Agent 类型（仅支持 pi / omp / codex）' });
+    }
+    if (!state.agentModels || typeof state.agentModels !== 'object' || Array.isArray(state.agentModels)) {
+      state.agentModels = {};
+    }
+    const rawModel = body.model;
+    if (rawModel === null || rawModel === '' || rawModel === undefined) {
+      delete state.agentModels[agentId];
+    } else {
+      const cleaned = sanitizeModelId(rawModel);
+      if (!cleaned) {
+        return sendJson(res, 400, { error: '模型标识格式无效' });
+      }
+      state.agentModels[agentId] = cleaned;
+    }
+    saveState(state);
+    const agents = await refreshAgents();
+    broadcast('agents_updated', agents);
+    return sendJson(res, 200, { ok: true, agentModels: state.agentModels, agents });
+  }
+
+  // ---- Documents (PDF / Markdown / Text / Code Upload & Retrieval) ----
+  if (method === 'GET' && path === '/api/documents') {
+    const mlFilter = url.searchParams.get('mainlineId');
+    const docs = state.documents || [];
+    if (mlFilter) {
+      const ml = state.mainlines.find((m) => m.id === mlFilter);
+      const idSet = new Set(ml?.documentIds || []);
+      return sendJson(res, 200, {
+        documents: docs.filter((d) => idSet.has(d.id) || d.mainlineId === mlFilter),
+      });
+    }
+    return sendJson(res, 200, { documents: docs });
+  }
+
+  if (method === 'POST' && path === '/api/documents') {
+    state.documents = Array.isArray(state.documents) ? state.documents : [];
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    let filename = '';
+    let buffer = null;
+    let mainlineId = url.searchParams.get('mainlineId') || undefined;
+
+    if (contentType.includes('application/json')) {
+      const body = await readJsonBody(req);
+      filename = String(body.filename || body.name || 'document.txt').trim();
+      mainlineId = typeof body.mainlineId === 'string' && body.mainlineId ? body.mainlineId : mainlineId;
+      if (typeof body.base64 === 'string' && body.base64.trim()) {
+        const cleanB64 = body.base64.replace(/^data:[^;]+;base64,/, '').trim();
+        buffer = Buffer.from(cleanB64, 'base64');
+      } else if (typeof body.text === 'string') {
+        buffer = Buffer.from(body.text, 'utf8');
+      } else {
+        return sendJson(res, 400, { error: '请提供文件二进制内容、base64 或 text 字段' });
+      }
+    } else {
+      const headerName = req.headers['x-file-name'];
+      const queryName = url.searchParams.get('name');
+      const rawName = queryName || (typeof headerName === 'string' ? decodeURIComponent(headerName) : '');
+      filename = rawName.trim() || 'upload.pdf';
+      try {
+        buffer = await readBinaryBody(req);
+      } catch (err) {
+        return sendJson(res, 413, { error: err?.message || '文件过大' });
+      }
+    }
+
+    try {
+      const { meta } = await saveAndParseDocument({ buffer, filename, mainlineId });
+      state.documents.unshift(meta);
+      let updatedMainline = null;
+      if (mainlineId) {
+        const ml = state.mainlines.find((m) => m.id === mainlineId);
+        if (ml) {
+          attachDocsToMainline(ml, [meta.id]);
+          updatedMainline = ml;
+        }
+      }
+      saveState(state);
+      broadcast('documents_updated', state.documents);
+      if (updatedMainline) {
+        broadcast('mainline_updated', { mainline: updatedMainline, activeMainlineId: state.activeMainlineId });
+      }
+      return sendJson(res, 201, { ok: true, document: meta, mainline: updatedMainline });
+    } catch (err) {
+      return sendJson(res, 400, { error: err?.message || '上传解析失败' });
+    }
+  }
+
+  const docFileMatch = path.match(/^\/api\/documents\/([^/]+)\/file$/);
+  if (method === 'GET' && docFileMatch) {
+    const doc = (state.documents || []).find((d) => d.id === decodeURIComponent(docFileMatch[1]));
+    if (!doc) return sendJson(res, 404, { error: '文档不存在' });
+    return serveDocumentFile(req, res, doc);
+  }
+
+  const docPageImgMatch = path.match(/^\/api\/documents\/([^/]+)\/pages\/(\d+)\/image$/);
+  if (method === 'GET' && docPageImgMatch) {
+    const doc = (state.documents || []).find((d) => d.id === decodeURIComponent(docPageImgMatch[1]));
+    if (!doc) return sendJson(res, 404, { error: '文档不存在' });
+    if (doc.kind !== 'pdf') return sendJson(res, 400, { error: '仅 PDF 文档支持页面渲染' });
+    const pageNum = Math.max(1, Number(docPageImgMatch[2]) || 1);
+    const dpi = Number(url.searchParams.get('dpi')) || 144;
+    const imgPath = await renderPdfPageImage(doc, pageNum, { dpi });
+    if (!imgPath) return sendJson(res, 503, { error: '当前环境暂不支持 PDF 页面渲染，请切换到纯文本视图或在新窗口打开原文。' });
+    const stat = statSync(imgPath);
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Length': stat.size,
+      'Cache-Control': 'private, max-age=86400',
+    });
+    createReadStream(imgPath).pipe(res);
+    return;
+  }
+
+  const docSearchMatch = path.match(/^\/api\/documents\/([^/]+)\/search$/);
+  if (method === 'GET' && docSearchMatch) {
+    const doc = (state.documents || []).find((d) => d.id === decodeURIComponent(docSearchMatch[1]));
+    if (!doc) return sendJson(res, 404, { error: '文档不存在' });
+    const q = String(url.searchParams.get('q') || '').trim();
+    const parsed = loadDocumentParsed(doc.id);
+    const matches = q ? searchDocumentPages(parsed, q, 15) : [];
+    return sendJson(res, 200, { documentId: doc.id, query: q, matches });
+  }
+
+  const docDetailMatch = path.match(/^\/api\/documents\/([^/]+)$/);
+  if (method === 'GET' && docDetailMatch) {
+    const doc = (state.documents || []).find((d) => d.id === decodeURIComponent(docDetailMatch[1]));
+    if (!doc) return sendJson(res, 404, { error: '文档不存在' });
+    const pageParam = url.searchParams.get('page');
+    const allPages = url.searchParams.get('pages') === '1';
+    const parsed = loadDocumentParsed(doc.id);
+    if (pageParam) {
+      const pNum = Math.max(1, Number(pageParam) || 1);
+      const foundPage = parsed?.pages?.find((p) => p.page === pNum) || null;
+      return sendJson(res, 200, { document: doc, page: foundPage });
+    }
+    return sendJson(res, 200, {
+      document: doc,
+      ...(allPages ? { pages: parsed?.pages || [] } : {}),
+    });
+  }
+
+  if (method === 'PATCH' && docDetailMatch) {
+    const doc = (state.documents || []).find((d) => d.id === decodeURIComponent(docDetailMatch[1]));
+    if (!doc) return sendJson(res, 404, { error: '文档不存在' });
+    const body = await readJsonBody(req);
+    if (typeof body.title === 'string' && body.title.trim()) {
+      doc.title = body.title.trim().slice(0, 120);
+    }
+    const touched = [];
+    if (typeof body.attachMainlineId === 'string' && body.attachMainlineId) {
+      const ml = state.mainlines.find((m) => m.id === body.attachMainlineId);
+      if (ml) {
+        attachDocsToMainline(ml, [doc.id]);
+        touched.push(ml);
+      }
+    }
+    if (typeof body.detachMainlineId === 'string' && body.detachMainlineId) {
+      const ml = state.mainlines.find((m) => m.id === body.detachMainlineId);
+      if (ml && Array.isArray(ml.documentIds)) {
+        ml.documentIds = ml.documentIds.filter((id) => id !== doc.id);
+        if (doc.mainlineId === ml.id) doc.mainlineId = undefined;
+        touched.push(ml);
+      }
+    }
+    saveState(state);
+    broadcast('documents_updated', state.documents);
+    for (const ml of touched) {
+      broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    }
+    return sendJson(res, 200, { document: doc });
+  }
+
+  if (method === 'DELETE' && docDetailMatch) {
+    const id = decodeURIComponent(docDetailMatch[1]);
+    const idx = (state.documents || []).findIndex((d) => d.id === id);
+    if (idx === -1) return sendJson(res, 404, { error: '文档不存在' });
+    state.documents.splice(idx, 1);
+    deleteDocumentFiles(id);
+    const touched = [];
+    for (const ml of state.mainlines || []) {
+      if (Array.isArray(ml.documentIds) && ml.documentIds.includes(id)) {
+        ml.documentIds = ml.documentIds.filter((did) => did !== id);
+        touched.push(ml);
+      }
+    }
+    saveState(state);
+    broadcast('documents_updated', state.documents);
+    for (const ml of touched) {
+      broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    }
+    return sendJson(res, 200, { ok: true, id });
   }
 
   if (method === 'POST' && path === '/api/mainlines/plan') {
@@ -401,7 +717,10 @@ async function handleApi(req, res, url) {
 
     const goal = String(body.goal || '').trim();
     const track = ['study', 'project', 'research'].includes(body.track) ? body.track : 'study';
-    const totalMinutes = Math.max(15, Math.min(360, Number(body.totalMinutes) || 90));
+    const totalMinutes = Math.max(15, Math.min(480, Number(body.totalMinutes) || 90));
+    const reqDocIds = Array.isArray(body.documentIds)
+      ? body.documentIds.filter((id) => typeof id === 'string' && id)
+      : [];
     if (!goal) return sendJson(res, 400, { error: '请输入目标内容' });
 
     if (Array.isArray(body.steps)) {
@@ -410,16 +729,18 @@ async function handleApi(req, res, url) {
       const id = `ml-${randomUUID()}`;
       const mainline = {
         id, title: goal, rawGoal: goal, track, totalMinutes, createdAt: Date.now(),
-        plannerAgent: 'manual', suggestedQuests: [],
+        plannerAgent: 'manual', suggestedQuests: [], documentIds: [],
         steps: titles.map((title, i) => ({
           id: `${id}-s${i}`, title, description: '', done: false, note: '',
           durationMin: Math.round(totalMinutes / titles.length),
         })),
       };
+      attachDocsToMainline(mainline, reqDocIds);
       state.mainlines.unshift(mainline);
       state.activeMainlineId = id;
       saveState(state);
       broadcast('mainline_updated', { mainline, activeMainlineId: id });
+      if (reqDocIds.length) broadcast('documents_updated', state.documents);
       return sendJson(res, 200, { mainline });
     }
 
@@ -433,13 +754,20 @@ async function handleApi(req, res, url) {
     }
 
     const plannerAgent = availableOrder[0];
+    const planDocs = reqDocIds.length
+      ? (state.documents || []).filter((d) => reqDocIds.includes(d.id))
+      : [];
+    const docContext = planDocs.length
+      ? buildDocumentContext(planDocs, goal, { mode: 'overview', maxChars: 7600 })
+      : '';
     try {
       const result = await runAgentTask({
         agent: plannerAgent,
-        prompt: buildMainlinePrompt({ goal, totalMinutes, track }),
+        prompt: buildMainlinePrompt({ goal, totalMinutes, track, docContext }),
         mode: 'knowledge',
+        model: resolveAgentModel(plannerAgent, body.model),
         cwd: state.cwd || DEFAULT_CWD,
-        timeoutMs: 65000,
+        timeoutMs: 75000,
       });
       const plan = parseMainlineOutput(result.text, goal, totalMinutes);
       const id = `ml-${randomUUID().slice(0, 8)}`;
@@ -453,11 +781,14 @@ async function handleApi(req, res, url) {
         createdAt: Date.now(),
         steps: plan.steps,
         suggestedQuests: plan.suggestedQuests,
+        documentIds: [],
       };
+      attachDocsToMainline(mainline, reqDocIds);
       state.mainlines.unshift(mainline);
       state.activeMainlineId = id;
       saveState(state);
       broadcast('mainline_updated', { mainline, activeMainlineId: state.activeMainlineId });
+      if (reqDocIds.length) broadcast('documents_updated', state.documents);
       return sendJson(res, 200, { mainline, model: result.model, durationMs: result.durationMs });
     } catch (err) {
       return sendJson(res, 502, { error: err?.message || '生成学习主线失败' });
@@ -492,6 +823,98 @@ async function handleApi(req, res, url) {
     saveState(state);
     broadcast('mainline_updated', { mainline: found, activeMainlineId: id });
     return sendJson(res, 200, { ok: true, activeMainlineId: id });
+  }
+
+  // Mainline edit / delete & Step CRUD
+  const mlDetailMatch = path.match(/^\/api\/mainlines\/([^/]+)$/);
+  if (method === 'PATCH' && mlDetailMatch) {
+    const ml = state.mainlines.find((m) => m.id === decodeURIComponent(mlDetailMatch[1]));
+    if (!ml) return sendJson(res, 404, { error: '主线不存在' });
+    const body = await readJsonBody(req);
+    if (typeof body.title === 'string' && body.title.trim()) {
+      ml.title = body.title.trim().slice(0, 60);
+    }
+    if (typeof body.rawGoal === 'string') {
+      ml.rawGoal = body.rawGoal.trim().slice(0, 400);
+    }
+    if (Number(body.totalMinutes) > 0) {
+      ml.totalMinutes = Math.max(15, Math.min(480, Math.round(Number(body.totalMinutes))));
+    }
+    if (Array.isArray(body.documentIds)) {
+      ml.documentIds = [];
+      attachDocsToMainline(ml, body.documentIds);
+    }
+    saveState(state);
+    broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 200, { mainline: ml });
+  }
+
+  if (method === 'DELETE' && mlDetailMatch) {
+    const id = decodeURIComponent(mlDetailMatch[1]);
+    const idx = state.mainlines.findIndex((m) => m.id === id);
+    if (idx === -1) return sendJson(res, 404, { error: '主线不存在' });
+    state.mainlines.splice(idx, 1);
+    if (state.activeMainlineId === id) {
+      state.activeMainlineId = state.mainlines[0]?.id || null;
+    }
+    saveState(state);
+    broadcast('mainline_deleted', { id, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 200, { ok: true, id, activeMainlineId: state.activeMainlineId });
+  }
+
+  const addStepMatch = path.match(/^\/api\/mainlines\/([^/]+)\/steps$/);
+  if (method === 'POST' && addStepMatch) {
+    const ml = state.mainlines.find((m) => m.id === decodeURIComponent(addStepMatch[1]));
+    if (!ml) return sendJson(res, 404, { error: '主线不存在' });
+    const body = await readJsonBody(req);
+    const title = String(body.title || '').trim();
+    if (!title) return sendJson(res, 400, { error: '步骤标题不能为空' });
+    const durationMin = Math.max(5, Math.min(180, Math.round(Number(body.durationMin) || 20)));
+    const step = {
+      id: `${ml.id}-s-${randomUUID().slice(0, 6)}`,
+      title: title.slice(0, 60),
+      description: String(body.description || '').trim().slice(0, 240),
+      durationMin,
+      pageRef: typeof body.pageRef === 'string' && body.pageRef.trim() ? body.pageRef.trim().slice(0, 24) : undefined,
+      done: false,
+      note: '',
+    };
+    ml.steps.push(step);
+    delete ml.completedAt;
+    saveState(state);
+    broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 201, { step, mainline: ml });
+  }
+
+  const editStepMatch = path.match(/^\/api\/mainlines\/([^/]+)\/steps\/([^/]+)$/);
+  if (method === 'PATCH' && editStepMatch) {
+    const ml = state.mainlines.find((m) => m.id === decodeURIComponent(editStepMatch[1]));
+    if (!ml) return sendJson(res, 404, { error: '主线不存在' });
+    const step = ml.steps.find((s) => s.id === decodeURIComponent(editStepMatch[2]));
+    if (!step) return sendJson(res, 404, { error: '步骤不存在' });
+    const body = await readJsonBody(req);
+    if (typeof body.title === 'string' && body.title.trim()) step.title = body.title.trim().slice(0, 60);
+    if (typeof body.description === 'string') step.description = body.description.trim().slice(0, 240);
+    if (typeof body.note === 'string') step.note = body.note;
+    if (typeof body.pageRef === 'string') step.pageRef = body.pageRef.trim().slice(0, 24) || undefined;
+    if (Number(body.durationMin) > 0) step.durationMin = Math.max(5, Math.min(180, Math.round(Number(body.durationMin))));
+    saveState(state);
+    broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 200, { step, mainline: ml });
+  }
+
+  if (method === 'DELETE' && editStepMatch) {
+    const ml = state.mainlines.find((m) => m.id === decodeURIComponent(editStepMatch[1]));
+    if (!ml) return sendJson(res, 404, { error: '主线不存在' });
+    const stepId = decodeURIComponent(editStepMatch[2]);
+    if (ml.steps.length <= 1) return sendJson(res, 400, { error: '至少保留 1 个步骤' });
+    const idx = ml.steps.findIndex((s) => s.id === stepId);
+    if (idx === -1) return sendJson(res, 404, { error: '步骤不存在' });
+    ml.steps.splice(idx, 1);
+    if (ml.steps.every((s) => s.done)) ml.completedAt ??= Date.now();
+    saveState(state);
+    broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 200, { ok: true, mainline: ml });
   }
 
   const toggleStepMatch = path.match(/^\/api\/mainlines\/([^/]+)\/steps\/([^/]+)\/toggle$/);
@@ -557,6 +980,16 @@ async function handleApi(req, res, url) {
     const currentStep = activeMl?.steps.find((s) => !s.done);
     const track = activeMl?.track || 'study';
     const mode = body.mode === 'readonly' ? 'readonly' : 'knowledge';
+    const reqDocIds = Array.isArray(body.docIds) ? body.docIds.filter((id) => typeof id === 'string' && id) : [];
+    const focusPage = Number.isInteger(Number(body.focusPage)) && Number(body.focusPage) >= 1 ? Number(body.focusPage) : undefined;
+    const attachedDocs = resolveDocsForContext(state, { mainlineId: activeMl?.id, docIds: reqDocIds });
+    const docContext = attachedDocs.length
+      ? buildDocumentContext(attachedDocs, `${question} ${currentStep?.title || ''}`, {
+          mode: 'query',
+          maxChars: 5500,
+          focusPage,
+        })
+      : '';
     const agents = await refreshAgents();
     const triageAgent = pickAutoAgent({ question: '', mode: 'knowledge', agents });
     const relevantMemories = retrieveRelevantMemory(state, question, 5);
@@ -573,8 +1006,10 @@ async function handleApi(req, res, url) {
           track,
           relevantMemories,
           weakConcepts,
+          docContext,
         }),
         mode: 'knowledge',
+        model: resolveAgentModel(triageAgent),
         cwd: state.cwd || DEFAULT_CWD,
         timeoutMs: 50000,
       });
@@ -615,6 +1050,8 @@ async function handleApi(req, res, url) {
         challengeHintsUsed: 0,
         chestClaimed: false,
         rewardXp: 40,
+        ...(reqDocIds.length > 0 ? { docIds: reqDocIds } : {}),
+        ...(focusPage ? { focusPage } : {}),
         markdownResult: verdict === 'essential' ? minimalAnswer : undefined,
         takeaways: verdict === 'essential' ? [verdictReason] : undefined,
         events: [
@@ -674,6 +1111,11 @@ async function handleApi(req, res, url) {
       ? requestedAgent
       : pickAutoAgent({ question: text, mode: body.mode || quest.mode, agents });
     const mode = body.mode === 'readonly' || body.mode === 'knowledge' ? body.mode : quest.mode || 'knowledge';
+    const hasExplicitModel = Object.prototype.hasOwnProperty.call(body, 'model');
+    const prevAgent = quest.agent;
+    const chosenModel = hasExplicitModel
+      ? resolveAgentModel(chosenAgent, body.model)
+      : resolveAgentModel(chosenAgent, chosenAgent === prevAgent ? quest.selectedModel : undefined);
 
     // Seed initial turn if this is an older quest without messages[]
     if (!Array.isArray(quest.messages) || quest.messages.length === 0) {
@@ -711,11 +1153,33 @@ async function handleApi(req, res, url) {
     quest.chatBusy = true;
     quest.agent = chosenAgent;
     quest.mode = mode;
+    if (hasExplicitModel) {
+      quest.selectedModel = sanitizeModelId(body.model);
+    } else if (chosenAgent !== prevAgent) {
+      quest.selectedModel = undefined;
+    }
     saveState(state);
     broadcast('quest_updated', quest);
 
     const activeMl = state.mainlines.find((m) => m.id === quest.mainlineId);
     const relevantMemories = retrieveRelevantMemory(state, `${quest.question} ${text}`, 4);
+    const reqDocIds = Array.isArray(body.docIds) ? body.docIds.filter((id) => typeof id === 'string' && id) : [];
+    const mergedDocIds = [...new Set([...(quest.docIds || []), ...reqDocIds])];
+    if (reqDocIds.length > 0) quest.docIds = mergedDocIds;
+    const focusPage = Number.isInteger(Number(body.focusPage)) && Number(body.focusPage) >= 1
+      ? Number(body.focusPage)
+      : quest.focusPage;
+    const attachedDocs = resolveDocsForContext(state, {
+      mainlineId: quest.mainlineId,
+      docIds: mergedDocIds,
+    });
+    const docContext = attachedDocs.length
+      ? buildDocumentContext(attachedDocs, `${text} ${quest.question}`, {
+          mode: 'query',
+          maxChars: 6500,
+          focusPage,
+        })
+      : '';
 
     try {
       const result = await runAgentTask({
@@ -728,8 +1192,10 @@ async function handleApi(req, res, url) {
           mode,
           track: quest.track || activeMl?.track || 'study',
           relevantMemories,
+          docContext,
         }),
         mode,
+        model: chosenModel,
         cwd: state.cwd || DEFAULT_CWD,
         timeoutMs: chosenAgent === 'codex' ? 135000 : 95000,
         onEvent: (evt) => {
@@ -819,6 +1285,7 @@ async function handleApi(req, res, url) {
           track: quest.track || 'study',
         }),
         mode: 'knowledge',
+        model: resolveAgentModel(graderAgent),
         cwd: state.cwd || DEFAULT_CWD,
         timeoutMs: 50000,
       });
@@ -929,11 +1396,49 @@ async function handleApi(req, res, url) {
       question,
       agent: body.agent,
       mode: body.mode,
+      model: body.model,
       mainlineId: body.mainlineId,
       parentStepId: body.parentStepId,
       suggestedId: body.suggestedId,
+      docIds: body.docIds,
+      focusPage: body.focusPage,
     });
     return sendJson(res, 201, { quest });
+  }
+
+  const deleteQuestMatch = path.match(/^\/api\/quests\/([^/]+)$/);
+  if (method === 'DELETE' && deleteQuestMatch) {
+    const id = decodeURIComponent(deleteQuestMatch[1]);
+    const idx = state.quests.findIndex((q) => q.id === id);
+    if (idx === -1) return sendJson(res, 404, { error: '任务不存在' });
+
+    const ctrl = activeControllers.get(id);
+    if (ctrl) {
+      // Remove before aborting so the abort handler ignores this deleted quest
+      activeControllers.delete(id);
+      ctrl.abort();
+    }
+
+    state.quests.splice(idx, 1);
+
+    const touchedMainlines = [];
+    for (const ml of state.mainlines || []) {
+      let changed = false;
+      for (const sq of ml.suggestedQuests || []) {
+        if (sq.dispatchedQuestId === id) {
+          delete sq.dispatchedQuestId;
+          changed = true;
+        }
+      }
+      if (changed) touchedMainlines.push(ml);
+    }
+
+    saveState(state);
+    broadcast('quest_deleted', { id });
+    for (const ml of touchedMainlines) {
+      broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
+    }
+    return sendJson(res, 200, { ok: true, id });
   }
 
   const cancelMatch = path.match(/^\/api\/quests\/([^/]+)\/cancel$/);
@@ -958,6 +1463,9 @@ async function handleApi(req, res, url) {
 
     if (['pi', 'omp', 'codex'].includes(body.agent)) {
       quest.agent = body.agent;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'model')) {
+      quest.selectedModel = sanitizeModelId(body.model);
     }
     if (body.mode === 'readonly' || body.mode === 'knowledge') {
       quest.mode = body.mode;
@@ -1070,6 +1578,7 @@ async function handleApi(req, res, url) {
           userAnswer,
         }),
         mode: 'knowledge',
+        model: resolveAgentModel(fastAgent),
         cwd: state.cwd || DEFAULT_CWD,
         timeoutMs: 45000,
       });
@@ -1125,7 +1634,7 @@ async function handleApi(req, res, url) {
         if (!prev) {
           step.note = mergeLine;
         } else if (!prev.includes(mergeLine) && (rawNote || !prev.includes(mergeTag))) {
-          step.note = `${prev}；${mergeLine}`;
+          step.note = joinNoteLines(prev, mergeLine);
         }
       }
     }
@@ -1139,14 +1648,15 @@ async function handleApi(req, res, url) {
           (typeof m.source === 'string' && m.source.includes(quest.id)),
       );
       if (!exists) {
+        const cleanNote = note.replace(/[。；;]+$/g, '');
         const takeawayLine =
           Array.isArray(quest.takeaways) && quest.takeaways.length > 0
-            ? quest.takeaways.slice(0, 2).join('；')
+            ? quest.takeaways.slice(0, 2).map((t) => String(t).trim().replace(/[。；;]+$/g, '')).filter(Boolean).join('；')
             : '';
         const memContent = (
-          note && takeawayLine && !takeawayLine.includes(note)
-            ? `${note}。要点：${takeawayLine}`
-            : note || takeawayLine || quest.question
+          cleanNote && takeawayLine && !takeawayLine.includes(cleanNote)
+            ? `${cleanNote}。要点：${takeawayLine}。`
+            : cleanNote || takeawayLine || quest.question
         ).slice(0, 320);
         const now = Date.now();
         state.memories.unshift({
@@ -1264,6 +1774,9 @@ async function handleApi(req, res, url) {
     if (['pi', 'omp', 'codex'].includes(body.agent)) {
       state.automation.agent = body.agent;
     }
+    if (Object.prototype.hasOwnProperty.call(body, 'model')) {
+      state.automation.model = sanitizeModelId(body.model) || '';
+    }
     if (Array.isArray(body.tracks)) {
       const filtered = body.tracks.filter((t) => ['study', 'project', 'research'].includes(t));
       if (filtered.length > 0) state.automation.tracks = filtered;
@@ -1289,6 +1802,7 @@ async function handleApi(req, res, url) {
         state,
         trigger: 'manual',
         overrideAgent: ['pi', 'omp', 'codex'].includes(body.agent) ? body.agent : undefined,
+        overrideModel: sanitizeModelId(body.model),
         cwd: state.cwd || DEFAULT_CWD,
         detectAgents: () => detectAgents(getActiveCounts()),
         saveState,
@@ -1387,6 +1901,7 @@ async function handleApi(req, res, url) {
       question,
       agent: body.agent || 'pi',
       mode: body.mode === 'readonly' ? 'readonly' : 'knowledge',
+      model: body.model,
       mainlineId: body.mainlineId,
       delegatedBy: String(body.sender || `${state.personalAgent.avatar} ${state.personalAgent.name}`).slice(0, 40),
       delegationRationale: body.rationale ? String(body.rationale).slice(0, 140) : '通过 Bot API 直接派发',
@@ -1402,6 +1917,16 @@ async function handleApi(req, res, url) {
     if (typeof body.role === 'string') bot.role = body.role.trim().slice(0, 48);
     if (typeof body.systemPrompt === 'string') bot.systemPrompt = body.systemPrompt.trim().slice(0, 1800);
     if (['pi', 'omp', 'codex', 'openai_compat'].includes(body.backend)) bot.backend = body.backend;
+    if (body.cliModels && typeof body.cliModels === 'object' && !Array.isArray(body.cliModels)) {
+      const nextCliModels = { ...(bot.cliModels && typeof bot.cliModels === 'object' ? bot.cliModels : {}) };
+      for (const id of ['pi', 'omp', 'codex']) {
+        if (!Object.prototype.hasOwnProperty.call(body.cliModels, id)) continue;
+        const cleaned = sanitizeModelId(body.cliModels[id]);
+        if (cleaned) nextCliModels[id] = cleaned;
+        else delete nextCliModels[id];
+      }
+      bot.cliModels = nextCliModels;
+    }
     if (Array.isArray(body.allowedWorkers)) {
       const filtered = body.allowedWorkers.filter((w) => ['pi', 'omp', 'codex'].includes(w));
       bot.allowedWorkers = filtered;
@@ -1437,6 +1962,8 @@ async function handleApi(req, res, url) {
         agents,
         message,
         allowDispatch: typeof body.allowDispatch === 'boolean' ? body.allowDispatch : undefined,
+        docIds: Array.isArray(body.docIds) ? body.docIds : undefined,
+        focusPage: Number.isInteger(Number(body.focusPage)) && Number(body.focusPage) >= 1 ? Number(body.focusPage) : undefined,
         source: body.source === 'api' ? 'api' : 'ui',
         cwd: state.cwd || DEFAULT_CWD,
         createAndLaunchQuest,
@@ -1546,7 +2073,7 @@ if (process.argv.includes('--dev')) {
 }
 
 server.listen(PORT, HOST, async () => {
-  cachedAgents = await detectAgents(getActiveCounts());
+  cachedAgents = attachSelectedModels(await detectAgents(getActiveCounts()));
   startDailyScheduler({
     state,
     cwd: DEFAULT_CWD,
@@ -1555,7 +2082,7 @@ server.listen(PORT, HOST, async () => {
     broadcast,
   });
   const summary = cachedAgents
-    .map((a) => `${a.emoji} ${a.id}:${a.available ? a.version || 'ok' : 'missing'}`)
+    .map((a) => `${a.emoji} ${a.id}:${a.available ? `${a.version || 'ok'}(${a.models?.length || 0}m)` : 'missing'}`)
     .join(' | ');
   console.log(`\n🌊 QuietSea 静界服务已启动 → http://${HOST}:${PORT}`);
   console.log(`   已探测本地 Agent: ${summary}`);

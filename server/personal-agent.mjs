@@ -1,5 +1,7 @@
+import { needsDelegation } from './answer-actions.mjs';
 import { randomUUID } from 'node:crypto';
-import { runAgentTask, retrieveRelevantMemory, retrieveWeakConcepts } from './agent-adapters.mjs';
+import { runAgentTask, retrieveRelevantMemory, retrieveWeakConcepts, sanitizeModelId } from './agent-adapters.mjs';
+import { buildDocumentContext, resolveDocsForContext } from './documents.mjs';
 
 export function sanitizePersonalAgent(cfg) {
   if (!cfg) return undefined;
@@ -82,9 +84,17 @@ function buildContextSummary(state, agents, queryText = '') {
   };
 }
 
-function buildMasterPrompt({ state, agents, message, allowDispatch }) {
+function buildMasterPrompt({ state, agents, message, allowDispatch, docIds, focusPage }) {
   const bot = state.personalAgent;
   const ctx = buildContextSummary(state, agents, message);
+  const attachedDocs = resolveDocsForContext(state, { mainlineId: ctx.mainlineId, docIds });
+  const docContext = attachedDocs.length > 0
+    ? buildDocumentContext(attachedDocs, `${message} ${state.mainlines.find((m) => m.id === ctx.mainlineId)?.steps.find((s) => s.id === ctx.parentStepId)?.title || ''}`, {
+        mode: 'query',
+        maxChars: 6500,
+        focusPage,
+      })
+    : '';
   const recentHistory = (state.botMessages || [])
     .slice(0, -1)
     .filter(m => m.mainlineId === ctx.mainlineId && m.parentStepId === ctx.parentStepId)
@@ -97,12 +107,12 @@ function buildMasterPrompt({ state, agents, message, allowDispatch }) {
       ? `你可以把具体的、可并行的子任务（最多 3 个）派发给以下可用 CLI 伙伴（只允许从 ${JSON.stringify(
           ctx.workerIds,
         )} 中选）：
-- "pi"（海龟）：快速概念拆解、Checklist、验收题、轻量速查
+- "pi"（海龟）：独立核查事实、数据和反例
 - "omp"（海豚）：结构化对比、方案权衡、审稿人视角总结
 - "codex"（章鱼）：代码只读排查（mode="readonly"）、实现推演、统计验证脚本
 
-如果用户的请求包含需要后台调查/检查代码/整理对比/出题的子任务，请放进 delegations 数组，系统会立刻并行拉起对应真实 CLI 在后台执行。如果只是闲聊或无需派子任务，delegations 留空数组 []。`
-      : '本轮为纯对话模式，delegations 必须输出空数组 []。';
+仅派发需要独立查证、验证或比较的工作。每项必须提供主回答没有的新证据或新结果，写明具体交付物。不要派发复述、知识卡、出题或自测。相近任务合并，同一问题只分给一个伙伴。没有独立工作时 delegations 留空。`
+      : '本轮只由你直接回答，delegations 必须为空数组 []。不许承诺或暗示已派发任务。普通概念和引用追问就地讲清楚，除非用户明确要求，否则不出练习题。';
 
   return `你是「${bot.name}」，定位是：${bot.role}。
 你的个人人设与原则：
@@ -120,7 +130,7 @@ ${ctx.skillLines}
 ${ctx.recentQuests}
 - 可调度子 CLI：
 ${ctx.workers}
-
+${docContext ? `- 已挂载参考文档摘录（回答时请优先依据摘录并注明页码「第 X 页」，不要编造摘录外内容）：\n${docContext}\n` : ''}
 最近对话：
 ${recentHistory || '（新对话）'}
 
@@ -219,6 +229,8 @@ export async function runPersonalAgentChat({
   agents,
   message,
   allowDispatch,
+  docIds,
+  focusPage,
   source = 'ui',
   cwd,
   createAndLaunchQuest,
@@ -231,6 +243,7 @@ export async function runPersonalAgentChat({
   const bot = state.personalAgent;
   const ctx = buildContextSummary(state, agents, message);
   const origin = { mainlineId: ctx.mainlineId, parentStepId: ctx.parentStepId };
+  const safeDocIds = Array.isArray(docIds) ? docIds.filter((id) => typeof id === 'string' && id) : [];
   const userMsg = {
     ...origin,
     id: `bm-${randomUUID().slice(0, 8)}`,
@@ -238,6 +251,7 @@ export async function runPersonalAgentChat({
     text: cleanMsg,
     ts: Date.now(),
     source,
+    ...(safeDocIds.length > 0 ? { docIds: safeDocIds } : {}),
   };
   appendMessage(state, userMsg);
   saveState(state);
@@ -247,12 +261,14 @@ export async function runPersonalAgentChat({
   });
 
   const shouldDispatch =
-    typeof allowDispatch === 'boolean' ? allowDispatch : Boolean(bot.autoDispatch);
+    (typeof allowDispatch === 'boolean' ? allowDispatch : Boolean(bot.autoDispatch)) && needsDelegation(cleanMsg);
   const prompt = buildMasterPrompt({
     state,
     agents,
     message: cleanMsg,
     allowDispatch: shouldDispatch,
+    docIds: safeDocIds,
+    focusPage,
   });
 
   let rawResult;
@@ -269,10 +285,13 @@ export async function runPersonalAgentChat({
     const chosen = order.find((id) => agents.find((a) => a.id === id && a.available));
     if (!chosen) throw new Error('没有可用的本地 Agent CLI（pi / omp / codex）');
     backendUsed = chosen;
+    const chosenModel =
+      sanitizeModelId(bot.cliModels?.[chosen]) || sanitizeModelId(state.agentModels?.[chosen]);
     rawResult = await runAgentTask({
       agent: chosen,
       prompt,
       mode: 'knowledge',
+      model: chosenModel,
       cwd,
       timeoutMs: chosen === 'codex' ? 120000 : 75000,
     });
@@ -282,11 +301,19 @@ export async function runPersonalAgentChat({
   const allowedSet = new Set(ctx.workerIds);
 
   const delegationRecords = [];
+  const normalize = text => text.toLowerCase().replace(/[\s\p{P}]/gu, '');
+  const assigned = new Set((state.quests || [])
+    .filter(q => q.mainlineId === origin.mainlineId && q.parentStepId === origin.parentStepId &&
+      !['error', 'cancelled'].includes(q.status))
+    .map(q => normalize(q.question)));
   if (shouldDispatch && !parsed.offTopic && Array.isArray(parsed.delegations)) {
     for (const d of parsed.delegations.slice(0, 3)) {
       const targetAgent = allowedSet.has(d?.agent) ? d.agent : ctx.workerIds[0];
       const question = String(d?.question || '').trim();
-      if (!targetAgent || !question) continue;
+      if (!targetAgent || !question || /自测|验收题|练习题|出题|知识卡片/.test(question)) continue;
+      const key = normalize(question);
+      if (!key || assigned.has(key) || normalize(parsed.reply).includes(key)) continue;
+      assigned.add(key);
       const mode = d?.mode === 'readonly' ? 'readonly' : 'knowledge';
       const rationale = String(d?.rationale || `${bot.name} 自动分流给 ${targetAgent.toUpperCase()}`).slice(0, 140);
       const quest = createAndLaunchQuest({
@@ -294,6 +321,8 @@ export async function runPersonalAgentChat({
         question,
         agent: targetAgent,
         mode,
+        docIds: safeDocIds.length > 0 ? safeDocIds : undefined,
+        focusPage,
         delegatedBy: `${bot.avatar} ${bot.name}`,
         delegationRationale: rationale,
       });
@@ -339,9 +368,18 @@ export function buildExternalContext(state, agents) {
           id: activeMl.id,
           title: activeMl.title,
           track: activeMl.track,
-          steps: activeMl.steps.map((s) => ({ id: s.id, title: s.title, done: s.done })),
+          steps: activeMl.steps.map((s) => ({ id: s.id, title: s.title, done: s.done, pageRef: s.pageRef })),
+          documentIds: activeMl.documentIds || [],
         }
       : null,
+    documents: (state.documents || []).map((d) => ({
+      id: d.id,
+      name: d.name,
+      title: d.title,
+      kind: d.kind,
+      pageCount: d.pageCount,
+      mainlineId: d.mainlineId,
+    })),
     availableWorkers: (agents || []).map((a) => ({
       id: a.id,
       name: a.name,
@@ -349,6 +387,8 @@ export function buildExternalContext(state, agents) {
       version: a.version,
       role: a.role,
       activeCount: a.activeCount,
+      defaultModel: a.defaultModel,
+      selectedModel: a.selectedModel,
     })),
     ocean: state.ocean,
     recentMemories: (state.memories || []).slice(0, 10).map((m) => ({

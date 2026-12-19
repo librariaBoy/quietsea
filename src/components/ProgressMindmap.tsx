@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AgentId, AgentInfo, MainlineGoal, MainlineStep, SideQuest, SuggestedQuest } from '../types';
 import { AGENT_CREATURE_META, TRACK_MECHANISM_META, TRACK_META } from '../types';
+import { questHighlights } from '../utils/questMap';
 import './ProgressMindmap.css';
 
 export interface ProgressMindmapProps {
@@ -23,7 +24,7 @@ export interface ProgressMindmapProps {
   onToggleStep?: (mainlineId: string, stepId: string) => void;
 }
 
-type VisualState = 'merged' | 'mastered' | 'waiting' | 'running' | 'error' | 'cancelled';
+type VisualState = 'merged' | 'mastered' | 'waiting' | 'running' | 'error' | 'cancelled' | 'parked';
 
 type SpineGroupKind = 'step' | 'unattached' | 'suggested';
 
@@ -93,23 +94,30 @@ interface MindmapLayout {
 
 // Deterministic landscape geometry constants
 const PAD_X = 36;
-const PAD_Y = 30;
+const PAD_Y = 14;
 
 const ROOT_W = 264;
 const ROOT_H = 192;
-const ROOT_TO_STEP_GAP = 84;
+const ROOT_TO_STEP_GAP = 66;
 
 const STEP_W = 232;
 const STEP_H = 74;
-const STEP_TO_LEAF_GAP = 80;
+const STEP_TO_LEAF_GAP = 64;
 
-const LEAF_W = 278;
-const LEAF_H = 78;
+const LEAF_W = 354;
+function questHeight(quest: SideQuest, expanded: boolean) {
+  const points = questHighlights(quest).slice(0, expanded ? 3 : 1);
+  // Estimate wrapped lines in the 320px text column, allowing for Latin text.
+  return 44 + points.reduce((height, point) => {
+    const units = point.replace(/[^\x00-\x7f]/g, 'xx').length;
+    return height + 6 + Math.min(3, Math.ceil(units / 44)) * 17;
+  }, 0);
+}
 const LEAF_SUGGEST_H = 68;
 const LEAF_EMPTY_H = 38;
 
 const LEAF_GAP = 10;
-const GROUP_GAP = 24;
+const GROUP_GAP = 14;
 
 const MIN_ZOOM = 0.4;
 const MAX_ZOOM = 2.2;
@@ -121,6 +129,7 @@ function classifyQuest(q: SideQuest): VisualState {
   if (q.status === 'waiting_challenge') return 'waiting';
   if (q.status === 'queued' || q.status === 'working' || q.status === 'tool_use') return 'running';
   if (q.status === 'error') return 'error';
+  if (q.status === 'parked') return 'parked';
   return 'cancelled';
 }
 
@@ -145,6 +154,7 @@ function getStatusLabel(q: SideQuest): string {
   if (q.status === 'waiting_challenge') return '待验收';
   if (q.status === 'error') return '异常';
   if (q.status === 'cancelled') return '已取消';
+  if (q.status === 'parked') return '已暂存';
   return '探索中';
 }
 
@@ -166,6 +176,7 @@ function computeLayout(
   mainline: MainlineGoal,
   scopedQuests: SideQuest[],
   questTerm: string,
+  expanded: boolean,
 ): MindmapLayout {
   const rootX = PAD_X;
   const rootOutX = rootX + ROOT_W;
@@ -216,7 +227,7 @@ function computeLayout(
     const attached = questsByStep.get(step.id) || [];
     const rawLeaves: GroupSpec['rawLeaves'] =
       attached.length > 0
-        ? attached.map((quest) => ({ kind: 'quest' as const, quest, h: LEAF_H }))
+        ? attached.map((quest) => ({ kind: 'quest' as const, quest, h: questHeight(quest, expanded) }))
         : [{ kind: 'empty' as const, label: `${status} · 暂无${questTerm}`, h: LEAF_EMPTY_H }];
 
     return {
@@ -240,7 +251,7 @@ function computeLayout(
       subtitle: '未绑定步骤的支线',
       countLabel: `${unattached.length} 支线`,
       edgeTone: getEdgeToneForGroup('unattached', undefined, unattached),
-      rawLeaves: unattached.map((quest) => ({ kind: 'quest', quest, h: LEAF_H })),
+      rawLeaves: unattached.map((quest) => ({ kind: 'quest', quest, h: questHeight(quest, expanded) })),
     });
   }
 
@@ -412,6 +423,7 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
   onSelectQuest,
   onToggleStep,
 }) => {
+  const [expanded, setExpanded] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const zoomRef = useRef<number>(1);
@@ -546,7 +558,7 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
 
   const scopedQuests = useMemo(() => {
     if (!mainline) return [];
-    return quests.filter((q) => !q.mainlineId || q.mainlineId === mainline.id);
+    return quests.filter((q) => q.mainlineId === mainline.id);
   }, [mainline, quests]);
 
   const stats = useMemo(() => {
@@ -565,8 +577,8 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
 
   const layout = useMemo(() => {
     if (!mainline) return null;
-    return computeLayout(mainline, scopedQuests, mech.quest);
-  }, [mainline, scopedQuests, mech.quest]);
+    return computeLayout(mainline, scopedQuests, mech.quest, expanded);
+  }, [mainline, scopedQuests, mech.quest, expanded]);
 
   const handleZoomOut = useCallback(() => {
     const el = viewportRef.current;
@@ -622,7 +634,9 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
               {trackMeta.emoji}
             </span>
             <h3 className="pm-title">{mech.mapTitle}</h3>
-            <span className="pm-subtitle">支持双指缩放</span>
+            <button className="pm-reset-btn" type="button" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>
+              {expanded ? '收起要点' : '展开要点'}
+            </button>
           </div>
         </div>
 
@@ -1051,6 +1065,7 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
                     const meta = getAgentMeta(q.agent);
                     const durationText = formatDuration(q.durationMs);
                     const statusLabel = getStatusLabel(q);
+                    const highlights = questHighlights(q);
                     const showErrorIcon = leaf.visual === 'error';
                     const showCancelledIcon = leaf.visual === 'cancelled';
 
@@ -1061,20 +1076,18 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
                         className={`pm-leaf-node state-${leaf.visual}`}
                         style={style}
                         onClick={() => onSelectQuest(q.id)}
-                        title={
-                          q.toolName
-                            ? `${q.question}（当前工具：${q.toolName}）`
-                            : q.question
-                        }
+                        title={[q.question, ...highlights.filter(point => point !== q.question)].join('\n')}
                       >
-                        <span className="pm-leaf-emoji" aria-hidden="true">
-                          {meta.emoji}
-                        </span>
                         <div className="pm-leaf-content">
-                          <div className="pm-leaf-title">{q.question}</div>
+                          <div className="pm-points">
+                            {highlights.slice(0, expanded ? 3 : 1).map((point, index) => (
+                              <span key={index}>{point}</span>
+                            ))}
+                          </div>
                           <div className="pm-leaf-meta">
                             <span className="pm-leaf-agent">
-                              {meta.name}
+                              {meta.emoji} {meta.name}
+                              {highlights.length > 1 && ` · 共 ${highlights.length} 条`}
                               {durationText ? ` · ${durationText}` : ''}
                             </span>
 

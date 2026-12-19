@@ -59,16 +59,33 @@
 /* Horizontal Timeline Grid */
 .rm-grid {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   overflow-x: auto;
   padding-bottom: 4px;
+}
+
+.rm-grid.is-wrapped {
+  gap: 18px 14px;
+  overflow-x: visible;
 }
 
 .rm-stage {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 190px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .rm-grid.is-wrapped {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .rm-grid.is-wrapped {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 .rm-node-line {

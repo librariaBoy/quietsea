@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { runAgentTask } from './agent-adapters.mjs';
+import { runAgentTask, sanitizeModelId } from './agent-adapters.mjs';
 
 export const MEMORY_DIR = join(process.cwd(), 'data', 'memory');
 export const MEMORY_DAILY_DIR = join(MEMORY_DIR, 'daily');
@@ -178,6 +178,7 @@ export async function runMemoryDistillation({
   state,
   trigger = 'manual',
   overrideAgent,
+  overrideModel,
   cwd,
   detectAgents,
   saveState,
@@ -211,11 +212,17 @@ export async function runMemoryDistillation({
   saveState(state);
   broadcast('automation_updated', { automation: state.automation, memories: state.memories, skills: state.skills });
 
+  const chosenModel =
+    sanitizeModelId(overrideModel) ||
+    (candidateAgent === state.automation.agent ? sanitizeModelId(state.automation.model) : undefined) ||
+    sanitizeModelId(state.agentModels?.[candidateAgent]);
+
   try {
     const result = await runAgentTask({
       agent: candidateAgent,
       prompt: buildDistillPrompt(state),
       mode: 'knowledge',
+      model: chosenModel,
       cwd,
       timeoutMs: candidateAgent === 'codex' ? 120000 : 85000,
     });

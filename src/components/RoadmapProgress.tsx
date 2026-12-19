@@ -62,8 +62,16 @@ export const RoadmapProgress: React.FC<RoadmapProgressProps> = ({
         </div>
       </div>
 
-      {/* Airy horizontal phase columns — zero heavy table chrome */}
-      <div className="rm-grid" style={{ gridTemplateColumns: `repeat(${Math.max(1, steps.length)}, minmax(190px, 1fr))` }}>
+      {/* Airy phase columns — wraps cleanly into balanced rows when > 4 steps */}
+      <div
+        className={`rm-grid ${steps.length > 4 ? 'is-wrapped' : ''}`}
+        style={{
+          gridTemplateColumns:
+            steps.length > 4
+              ? 'repeat(3, minmax(0, 1fr))'
+              : `repeat(${Math.max(1, steps.length)}, minmax(170px, 1fr))`,
+        }}
+      >
         {steps.map((step, idx) => {
           const isCurrent = idx === firstPendingIdx;
           const branches = scopedQuests.filter((q) => q.parentStepId === step.id);

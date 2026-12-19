@@ -47,6 +47,20 @@ function migrateState(parsed, defaultCwd) {
   if (!Array.isArray(parsed.botMessages)) {
     parsed.botMessages = createDefaultBotMessages();
   }
+  if (!parsed.agentModels || typeof parsed.agentModels !== 'object' || Array.isArray(parsed.agentModels)) {
+    parsed.agentModels = {};
+  }
+  if (!parsed.personalAgent.cliModels || typeof parsed.personalAgent.cliModels !== 'object' || Array.isArray(parsed.personalAgent.cliModels)) {
+    parsed.personalAgent.cliModels = {};
+  }
+  if (!Array.isArray(parsed.documents)) {
+    parsed.documents = [];
+  }
+  for (const ml of parsed.mainlines) {
+    if (!Array.isArray(ml.documentIds)) {
+      ml.documentIds = [];
+    }
+  }
   // Recover interrupted quests
   for (const q of parsed.quests) {
     if (q.status === 'queued' || q.status === 'working' || q.status === 'tool_use') {
