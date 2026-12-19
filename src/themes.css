@@ -743,6 +743,10 @@ select option {
   border-color: rgba(15, 58, 78, 0.22);
 }
 
+[data-theme="daylight"] .option-btn:disabled {
+  opacity: 0.78;
+}
+
 [data-theme="daylight"] .option-btn.selected {
   background: rgba(10, 138, 166, 0.09);
   border-color: var(--aqua);
