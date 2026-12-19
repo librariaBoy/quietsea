@@ -8,9 +8,7 @@
 
 [快速开始](#快速开始) · [使用示例](#使用示例) · [接入-agent](#接入-agent) · [开发与测试](#开发与测试)
 
-[![QuietSea 工作区，左侧为主线列表，中间是专注计时器，右侧是 Transformer 学习路径](docs/quietsea.jpg)](quietsea-transformer-demo.mp4)
-
-[▶ 产品演示](quietsea-demo.mp4)　·　[▶ 学习案例 · 90 分钟吃透 Transformer 自注意力](quietsea-transformer-demo.mp4)
+![QuietSea 工作区，左侧为主线列表，中间是专注计时器，右侧是 Transformer 学习路径](docs/quietsea.jpg)
 
 </div>
 
