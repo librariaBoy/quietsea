@@ -1,0 +1,1630 @@
+/* ==========================================================================
+   QuietSea 3-Theme System & Global Frontend Polish
+   Themes:
+     - deep_sea (深海静界) — calm pelagic slate (default)
+     - daylight (浅海晨光) — crisp airy library light mode
+     - aurora   (极光星夜) — twilight indigo-slate with soft teal & periwinkle
+   ========================================================================== */
+
+/* ---------- 1. Deep Sea (Default) ---------- */
+:root,
+[data-theme="deep_sea"] {
+  color-scheme: dark;
+
+  --bg-sidebar: #091622;
+  --bg-main: #0d1e2d;
+  --bg-surface: #122839;
+  --bg-surface-hover: #183449;
+  --bg-input: #0a1824;
+  --border-subtle: rgba(186, 224, 242, 0.11);
+  --border-strong: rgba(186, 224, 242, 0.21);
+
+  --text-main: #edf5f9;
+  --text-muted: #9eb9ca;
+  --text-dim: #7593a6;
+
+  --aqua: #5ccfe6;
+  --jade: #6ee7a8;
+  --gold: #f6c453;
+  --coral: #ff8a65;
+  --danger: #ff7b72;
+  --purple: #c792ea;
+
+  --qs-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 8px 24px rgba(3, 10, 18, 0.2);
+  --qs-shadow-float: 0 18px 48px rgba(3, 10, 18, 0.44);
+  --qs-focus-ring: rgba(92, 207, 230, 0.34);
+  --qs-scroll-thumb: rgba(158, 185, 202, 0.22);
+  --qs-scroll-thumb-hover: rgba(158, 185, 202, 0.38);
+}
+
+/* ---------- 2. Daylight (Crisp Airy Library Light Mode) ---------- */
+[data-theme="daylight"] {
+  color-scheme: light;
+
+  --bg-sidebar: #eaf1f5;
+  --bg-main: #f2f6f8;
+  --bg-surface: #ffffff;
+  --bg-surface-hover: #e7eff4;
+  --bg-input: #f6f9fb;
+  --border-subtle: rgba(15, 58, 78, 0.10);
+  --border-strong: rgba(15, 58, 78, 0.20);
+
+  --text-main: #0e2a3b;
+  --text-muted: #4b697a;
+  --text-dim: #5d7889;
+
+  --aqua: #0a8aa6;
+  --jade: #0f9d68;
+  --gold: #b87600;
+  --coral: #c44d2d;
+  --danger: #c93c37;
+  --purple: #7849b8;
+
+  --qs-shadow-card: 0 1px 2px rgba(15, 58, 78, 0.045), 0 6px 20px rgba(15, 58, 78, 0.04);
+  --qs-shadow-float: 0 16px 44px rgba(15, 48, 66, 0.14);
+  --qs-focus-ring: rgba(10, 138, 166, 0.26);
+  --qs-scroll-thumb: rgba(15, 58, 78, 0.18);
+  --qs-scroll-thumb-hover: rgba(15, 58, 78, 0.34);
+}
+
+/* ---------- 3. Aurora (Twilight Indigo-Teal) ---------- */
+[data-theme="aurora"] {
+  color-scheme: dark;
+
+  --bg-sidebar: #0d1424;
+  --bg-main: #111a2e;
+  --bg-surface: #17223a;
+  --bg-surface-hover: #1f2e4d;
+  --bg-input: #0e1628;
+  --border-subtle: rgba(165, 180, 252, 0.13);
+  --border-strong: rgba(165, 180, 252, 0.24);
+
+  --text-main: #eef2ff;
+  --text-muted: #a8b6d4;
+  --text-dim: #7c8dad;
+
+  --aqua: #5eead4;
+  --jade: #6ee7b7;
+  --gold: #fcd34d;
+  --coral: #fb9a8e;
+  --danger: #f87171;
+  --purple: #a5b4fc;
+
+  --qs-shadow-card: 0 1px 0 rgba(200, 214, 255, 0.03) inset, 0 8px 24px rgba(5, 8, 18, 0.28);
+  --qs-shadow-float: 0 20px 52px rgba(4, 7, 16, 0.5);
+  --qs-focus-ring: rgba(94, 234, 212, 0.3);
+  --qs-scroll-thumb: rgba(165, 180, 252, 0.22);
+  --qs-scroll-thumb-hover: rgba(165, 180, 252, 0.38);
+}
+
+/* ==========================================================================
+   Global Frontend Polish (All Themes)
+   ========================================================================== */
+
+/* Smooth theme cross-fade on major surfaces */
+html,
+body,
+#root,
+.sidebar,
+.main-stage,
+.surface-card,
+.sb-item,
+.sb-timer-card,
+.sb-icon-pill,
+.toast-banner,
+.glass,
+.psl-shell,
+.psl-kpi-strip,
+.psl-col-header-row,
+.psl-corner-cell,
+.psl-lane-label,
+.psl-human-track,
+.psl-stage-track,
+.psl-legend,
+.pm-root,
+.pm-toolbar,
+.pm-viewport,
+.pm-root-node,
+.pm-step-node,
+.pm-leaf-node,
+.progress-mode-switch,
+.pms-btn {
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+/* Clean tabular numerals on KPIs, timers, counters, and metrics */
+.sbt-time,
+.sb-badge,
+.step-min,
+.mk-num,
+.map-stat-num,
+.drawer-time,
+.ili-meta,
+.run-time,
+.token-chip,
+.merge-time,
+.psl-kpi-num,
+.psl-kpi-unit,
+.psl-kpi-meta,
+.psl-col-count,
+.psl-step-idx,
+.psl-step-min,
+.psl-duration,
+.psl-mono,
+.pm-ring-text,
+.pm-zoom-readout,
+.pm-legend-count,
+.pm-root-footer,
+.pm-step-badge,
+.pm-step-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp accessible focus rings */
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 2px;
+}
+
+.clean-textarea:focus,
+.planner-textarea:focus,
+.sc-input:focus,
+.note-editor input:focus,
+.merge-note-input:focus {
+  border-color: var(--aqua);
+  box-shadow: 0 0 0 3px var(--qs-focus-ring);
+}
+
+.bot-input-bar:focus-within {
+  border-color: var(--aqua);
+  box-shadow: 0 0 0 3px var(--qs-focus-ring);
+}
+
+.bot-input:focus-visible {
+  outline: none;
+}
+
+/* Sleek thin custom scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--qs-scroll-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--qs-scroll-thumb);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--qs-scroll-thumb-hover);
+}
+
+:root .psl-scroll-viewport,
+:root .psl-human-track,
+:root .pm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--qs-scroll-thumb) transparent;
+}
+
+:root .psl-scroll-viewport::-webkit-scrollbar-thumb,
+:root .psl-human-track::-webkit-scrollbar-thumb,
+:root .pm-viewport::-webkit-scrollbar-thumb {
+  background: var(--qs-scroll-thumb);
+}
+
+:root .psl-scroll-viewport::-webkit-scrollbar-thumb:hover,
+:root .psl-human-track::-webkit-scrollbar-thumb:hover,
+:root .pm-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--qs-scroll-thumb-hover);
+}
+
+/* Subtle surface elevation & hairline polish */
+.surface-card {
+  box-shadow: var(--qs-shadow-card);
+}
+
+select option {
+  background: var(--bg-surface);
+  color: var(--text-main);
+}
+
+/* ==========================================================================
+   Deep Sea Fine-Tuning
+   ========================================================================== */
+[data-theme="deep_sea"] select option {
+  background: #102434;
+  color: var(--text-main);
+}
+
+[data-theme="deep_sea"] .toast-banner {
+  background: #10283a;
+  box-shadow: var(--qs-shadow-float);
+}
+
+[data-theme="deep_sea"] .glass {
+  background: rgba(13, 30, 44, 0.92);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--qs-shadow-float);
+}
+
+[data-theme="deep_sea"] .psl-corner-cell {
+  background: #0e2232;
+}
+
+[data-theme="deep_sea"] .psl-qcard:hover {
+  background: #152e42;
+}
+
+[data-theme="deep_sea"] .pm-step-node.is-done {
+  background: linear-gradient(180deg, rgba(110, 231, 168, 0.08), rgba(18, 40, 57, 0.96));
+}
+
+[data-theme="deep_sea"] .pm-step-node.kind-unattached {
+  background: rgba(18, 40, 57, 0.88);
+}
+
+[data-theme="deep_sea"] .pm-step-node.kind-suggested {
+  background: rgba(18, 40, 57, 0.52);
+}
+
+[data-theme="deep_sea"] .pm-leaf-suggested {
+  background: rgba(18, 40, 57, 0.44);
+}
+
+[data-theme="deep_sea"] .pm-leaf-empty {
+  background: rgba(18, 40, 57, 0.24);
+}
+
+[data-theme="deep_sea"] .pm-no-steps-hint {
+  background: rgba(18, 40, 57, 0.34);
+}
+
+/* ==========================================================================
+   Daylight (浅海晨光) — Native Crisp Light Mode Overrides
+   ========================================================================== */
+
+/* Forms, shell & sidebar */
+[data-theme="daylight"] select option {
+  background: #ffffff;
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .sidebar {
+  box-shadow: inset -1px 0 0 rgba(15, 58, 78, 0.04);
+}
+
+[data-theme="daylight"] .sb-item:hover {
+  background: rgba(15, 58, 78, 0.055);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .sb-item.active {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.12);
+  color: var(--text-main);
+  box-shadow: 0 1px 3px rgba(15, 58, 78, 0.07);
+}
+
+[data-theme="daylight"] .sb-badge {
+  background: rgba(184, 118, 0, 0.14);
+  color: #8a5800;
+}
+
+[data-theme="daylight"] .sb-timer-card {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.11);
+  box-shadow: 0 1px 3px rgba(15, 58, 78, 0.055);
+}
+
+[data-theme="daylight"] .sbt-select {
+  background: rgba(15, 58, 78, 0.06);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .sbt-btn {
+  background: rgba(15, 58, 78, 0.04);
+  border-color: rgba(15, 58, 78, 0.11);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .sbt-btn:hover:not(:disabled) {
+  background: rgba(15, 58, 78, 0.085);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .sbt-btn.primary {
+  background: var(--aqua);
+  border-color: var(--aqua);
+  color: #ffffff;
+}
+
+[data-theme="daylight"] .sbt-btn.primary:hover:not(:disabled) {
+  background: #087690;
+  border-color: #087690;
+}
+
+[data-theme="daylight"] .sb-icon-pill {
+  background: rgba(255, 255, 255, 0.65);
+  border-color: rgba(15, 58, 78, 0.11);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .sb-icon-pill:hover {
+  background: #ffffff;
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .sb-icon-pill.on {
+  color: #076c82;
+  border-color: rgba(10, 138, 166, 0.36);
+  background: rgba(10, 138, 166, 0.10);
+}
+
+/* Glass overlays, modal backdrop & toast */
+[data-theme="daylight"] .glass {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(14px);
+  border-color: rgba(15, 58, 78, 0.16);
+  box-shadow: var(--qs-shadow-float);
+}
+
+[data-theme="daylight"] .modal-backdrop {
+  background: rgba(14, 42, 59, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+[data-theme="daylight"] .toast-banner {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.16);
+  color: var(--text-main);
+  box-shadow: 0 12px 32px rgba(15, 48, 66, 0.14);
+}
+
+[data-theme="daylight"] .toast-banner.tone-gold {
+  border-color: rgba(184, 118, 0, 0.42);
+  background: #fffaf0;
+  color: #845300;
+}
+
+[data-theme="daylight"] .toast-banner.tone-warn {
+  border-color: rgba(201, 60, 55, 0.4);
+  background: #fff5f4;
+  color: #9e2a25;
+}
+
+/* Ocean Window & Sanctuary — keep underwater overlay scrims crisp & legible */
+[data-theme="daylight"] .ocean-window,
+[data-theme="daylight"] .sanctuary-canvas-wrap {
+  border-color: rgba(15, 58, 78, 0.16);
+  box-shadow: 0 6px 24px rgba(15, 48, 66, 0.12);
+}
+
+[data-theme="daylight"] .ow-overlay-left {
+  text-shadow: 0 1px 12px rgba(4, 20, 32, 0.65);
+}
+
+[data-theme="daylight"] .ow-tagline {
+  color: #f4fcff;
+}
+
+[data-theme="daylight"] .ow-stats {
+  color: rgba(235, 248, 255, 0.9);
+}
+
+[data-theme="daylight"] .ow-btn {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(8, 28, 44, 0.66);
+  color: #f1fbff;
+  backdrop-filter: blur(8px);
+}
+
+[data-theme="daylight"] .ow-btn:hover {
+  background: rgba(8, 28, 44, 0.84);
+}
+
+[data-theme="daylight"] .ow-noise-note,
+[data-theme="daylight"] .sanctuary-noise-banner {
+  background: rgba(54, 28, 18, 0.88);
+  border-color: rgba(255, 195, 118, 0.55);
+  color: #ffe8c2;
+  backdrop-filter: blur(8px);
+}
+
+/* Subtle card wells & interactive rows across Home / Today / Quests / Bot / Memory */
+[data-theme="daylight"] .progress-track,
+[data-theme="daylight"] .noise-bar-track {
+  background: rgba(15, 58, 78, 0.10);
+}
+
+[data-theme="daylight"] .simple-step,
+[data-theme="daylight"] .qs-row,
+[data-theme="daylight"] .cq-row,
+[data-theme="daylight"] .il-item,
+[data-theme="daylight"] .drawer-section,
+[data-theme="daylight"] .schedule-card,
+[data-theme="daylight"] .run-item,
+[data-theme="daylight"] .add-mem-form,
+[data-theme="daylight"] .mem-card,
+[data-theme="daylight"] .skill-item-btn,
+[data-theme="daylight"] .skill-preview-col,
+[data-theme="daylight"] .bot-msg,
+[data-theme="daylight"] .api-fields-box,
+[data-theme="daylight"] .api-endpoints-list,
+[data-theme="daylight"] .map-stat,
+[data-theme="daylight"] .map-step-node,
+[data-theme="daylight"] .map-quest-node,
+[data-theme="daylight"] .creature-tile {
+  background: #f8fbfc;
+  border-color: rgba(15, 58, 78, 0.10);
+}
+
+[data-theme="daylight"] .simple-step.done,
+[data-theme="daylight"] .challenge-card.mastered,
+[data-theme="daylight"] .merge-card.merged,
+[data-theme="daylight"] .map-step-node.done,
+[data-theme="daylight"] .map-quest-node.status-mastered {
+  background: rgba(15, 157, 104, 0.065);
+  border-color: rgba(15, 157, 104, 0.28);
+}
+
+[data-theme="daylight"] .cq-row.status-waiting_challenge,
+[data-theme="daylight"] .map-quest-node.status-waiting_challenge {
+  background: rgba(184, 118, 0, 0.065);
+  border-color: rgba(184, 118, 0, 0.34);
+}
+
+[data-theme="daylight"] .qs-row:hover,
+[data-theme="daylight"] .cq-row:hover,
+[data-theme="daylight"] .il-item:hover,
+[data-theme="daylight"] .skill-item-btn:hover {
+  background: #edf4f8;
+  border-color: rgba(15, 58, 78, 0.17);
+}
+
+[data-theme="daylight"] .il-item.active,
+[data-theme="daylight"] .skill-item-btn.active {
+  background: rgba(10, 138, 166, 0.085);
+  border-color: var(--aqua);
+}
+
+[data-theme="daylight"] .step-note-btn {
+  background: rgba(15, 58, 78, 0.055);
+  color: var(--text-dim);
+}
+
+[data-theme="daylight"] .step-note-btn:hover {
+  background: rgba(15, 58, 78, 0.10);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .track-switch-btn,
+[data-theme="daylight"] .mini-pill,
+[data-theme="daylight"] .agent-pill,
+[data-theme="daylight"] .mode-chip,
+[data-theme="daylight"] .ms-tab,
+[data-theme="daylight"] .avatar-chip {
+  background: rgba(15, 58, 78, 0.04);
+  border-color: rgba(15, 58, 78, 0.10);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .track-switch-btn:hover,
+[data-theme="daylight"] .mini-pill:hover,
+[data-theme="daylight"] .agent-pill:hover,
+[data-theme="daylight"] .mode-chip:hover,
+[data-theme="daylight"] .ms-tab:hover,
+[data-theme="daylight"] .avatar-chip:hover {
+  background: rgba(15, 58, 78, 0.08);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .mini-pill.active,
+[data-theme="daylight"] .mode-chip.on,
+[data-theme="daylight"] .ms-tab.active,
+[data-theme="daylight"] .avatar-chip.active {
+  background: rgba(10, 138, 166, 0.11);
+  border-color: rgba(10, 138, 166, 0.42);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .preset-chip,
+[data-theme="daylight"] .starter-chip {
+  background: rgba(10, 138, 166, 0.065);
+  border-color: rgba(10, 138, 166, 0.24);
+  color: #075f73;
+}
+
+[data-theme="daylight"] .preset-chip:hover,
+[data-theme="daylight"] .starter-chip:hover {
+  background: rgba(10, 138, 166, 0.13);
+  color: #054d5e;
+}
+
+/* Buttons */
+[data-theme="daylight"] .primary-btn-sm,
+[data-theme="daylight"] .dispatch-send-btn,
+[data-theme="daylight"] .mini-save-btn {
+  background: var(--aqua);
+  color: #ffffff;
+}
+
+[data-theme="daylight"] .primary-btn-sm:hover:not(:disabled),
+[data-theme="daylight"] .dispatch-send-btn:hover:not(:disabled),
+[data-theme="daylight"] .mini-save-btn:hover:not(:disabled) {
+  background: #087690;
+  filter: none;
+}
+
+[data-theme="daylight"] .ghost-btn-sm,
+[data-theme="daylight"] .ghost-btn-xs,
+[data-theme="daylight"] .icon-btn-sm {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.14);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .ghost-btn-xs {
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .ghost-btn-sm:hover:not(:disabled),
+[data-theme="daylight"] .ghost-btn-xs:hover:not(:disabled),
+[data-theme="daylight"] .icon-btn-sm:hover:not(:disabled) {
+  background: #edf4f8;
+  border-color: rgba(15, 58, 78, 0.22);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .danger-btn-xs {
+  background: rgba(201, 60, 55, 0.08);
+  border-color: rgba(201, 60, 55, 0.34);
+  color: #9e2a25;
+}
+
+[data-theme="daylight"] .danger-btn-xs:hover:not(:disabled) {
+  background: rgba(201, 60, 55, 0.14);
+}
+
+[data-theme="daylight"] .icon-btn-bare:hover {
+  color: var(--danger);
+  background: rgba(201, 60, 55, 0.10);
+}
+
+[data-theme="daylight"] .merge-btn {
+  background: linear-gradient(135deg, #7849b8 0%, #0a8aa6 100%);
+  color: #ffffff;
+}
+
+/* Status pills, chips & tags */
+[data-theme="daylight"] .pill-queued,
+[data-theme="daylight"] .pill-working {
+  background: rgba(10, 138, 166, 0.12);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .pill-tool_use {
+  background: rgba(184, 118, 0, 0.13);
+  color: #8a5800;
+}
+
+[data-theme="daylight"] .pill-waiting_challenge {
+  background: rgba(184, 118, 0, 0.15);
+  color: #805000;
+}
+
+[data-theme="daylight"] .pill-mastered {
+  background: rgba(15, 157, 104, 0.13);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .pill-error {
+  background: rgba(201, 60, 55, 0.12);
+  color: #a32b26;
+}
+
+[data-theme="daylight"] .pill-cancelled {
+  background: rgba(15, 58, 78, 0.08);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .status-pill.pill-merged,
+[data-theme="daylight"] .mq-merged-pill,
+[data-theme="daylight"] .dock-del-badge,
+[data-theme="daylight"] .delegated-chip {
+  background: rgba(120, 73, 184, 0.12);
+  color: #5a3194;
+}
+
+[data-theme="daylight"] .readonly-mini-tag {
+  background: rgba(10, 138, 166, 0.11);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .token-chip,
+[data-theme="daylight"] .run-meta span,
+[data-theme="daylight"] .mem-tag,
+[data-theme="daylight"] .ctx-pill {
+  background: rgba(15, 58, 78, 0.065);
+  color: var(--text-muted);
+}
+
+/* Banners */
+[data-theme="daylight"] .live-banner {
+  background: rgba(10, 138, 166, 0.08);
+  border-color: rgba(10, 138, 166, 0.25);
+  color: #07596d;
+}
+
+[data-theme="daylight"] .error-banner {
+  background: rgba(201, 60, 55, 0.065);
+  border-color: rgba(201, 60, 55, 0.28);
+}
+
+[data-theme="daylight"] .error-banner-head {
+  color: #9b2823;
+}
+
+/* Markdown & code blocks */
+[data-theme="daylight"] .markdown-body {
+  color: #163446;
+}
+
+[data-theme="daylight"] .markdown-body h1,
+[data-theme="daylight"] .markdown-body h2,
+[data-theme="daylight"] .markdown-body h3,
+[data-theme="daylight"] .markdown-body h4 {
+  color: #095f75;
+}
+
+[data-theme="daylight"] .markdown-body code,
+[data-theme="daylight"] .sc-sub code,
+[data-theme="daylight"] .sc-file-hint code,
+[data-theme="daylight"] .api-intro code,
+[data-theme="daylight"] .api-endpoints-list code {
+  background: rgba(10, 138, 166, 0.09);
+  color: #075a6f;
+}
+
+[data-theme="daylight"] .markdown-body pre {
+  background: #f0f5f8;
+  border-color: rgba(15, 58, 78, 0.11);
+}
+
+[data-theme="daylight"] .markdown-body pre code {
+  background: transparent;
+  color: #143245;
+}
+
+[data-theme="daylight"] .api-pre {
+  color: #0b5163;
+}
+
+[data-theme="daylight"] .takeaways-box {
+  background: rgba(15, 157, 104, 0.065);
+  border-color: rgba(15, 157, 104, 0.24);
+}
+
+/* Challenge & Merge Cards */
+[data-theme="daylight"] .challenge-card {
+  background: rgba(184, 118, 0, 0.045);
+  border-color: rgba(184, 118, 0, 0.28);
+}
+
+[data-theme="daylight"] .reward-chip {
+  background: rgba(184, 118, 0, 0.13);
+  color: #845300;
+}
+
+[data-theme="daylight"] .option-btn {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.13);
+}
+
+[data-theme="daylight"] .option-btn:hover:not(:disabled) {
+  background: #f4f8fa;
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .option-btn.selected {
+  background: rgba(10, 138, 166, 0.09);
+  border-color: var(--aqua);
+}
+
+[data-theme="daylight"] .option-btn.correct {
+  background: rgba(15, 157, 104, 0.10);
+  border-color: var(--jade);
+}
+
+[data-theme="daylight"] .option-btn.wrong {
+  background: rgba(196, 77, 45, 0.09);
+  border-color: var(--coral);
+}
+
+[data-theme="daylight"] .opt-letter {
+  background: rgba(15, 58, 78, 0.075);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .hint-box {
+  background: rgba(184, 118, 0, 0.085);
+  border-color: rgba(184, 118, 0, 0.24);
+  color: #7d4f00;
+}
+
+[data-theme="daylight"] .feedback-box.ok {
+  background: rgba(15, 157, 104, 0.09);
+  border-color: rgba(15, 157, 104, 0.30);
+}
+
+[data-theme="daylight"] .feedback-box.retry {
+  background: rgba(196, 77, 45, 0.08);
+  border-color: rgba(196, 77, 45, 0.28);
+}
+
+[data-theme="daylight"] .unlock-badge {
+  background: rgba(184, 118, 0, 0.14);
+  color: #7c4f00;
+}
+
+[data-theme="daylight"] .explain-box {
+  background: rgba(10, 138, 166, 0.075);
+  border-color: rgba(10, 138, 166, 0.22);
+}
+
+[data-theme="daylight"] .merge-card {
+  background: rgba(120, 73, 184, 0.05);
+  border-color: rgba(120, 73, 184, 0.26);
+}
+
+[data-theme="daylight"] .merge-note-input:focus {
+  border-color: rgba(120, 73, 184, 0.52);
+  box-shadow: 0 0 0 3px rgba(120, 73, 184, 0.16);
+}
+
+/* Switches, Bot, Memory & Biomes */
+[data-theme="daylight"] .switch-pill {
+  background: rgba(15, 58, 78, 0.14);
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .switch-knob {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(14, 42, 59, 0.22);
+}
+
+[data-theme="daylight"] .switch-pill.on {
+  background: rgba(15, 157, 104, 0.22);
+  border-color: var(--jade);
+}
+
+[data-theme="daylight"] .switch-pill.on .switch-knob {
+  background: var(--jade);
+}
+
+[data-theme="daylight"] .sc-next-time {
+  background: rgba(15, 157, 104, 0.075);
+  border-color: rgba(15, 157, 104, 0.24);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .run-item.status-success {
+  border-color: rgba(15, 157, 104, 0.30);
+}
+
+[data-theme="daylight"] .run-item.status-error {
+  border-color: rgba(201, 60, 55, 0.32);
+}
+
+[data-theme="daylight"] .si-ver {
+  background: rgba(15, 157, 104, 0.12);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .bot-msg.role-user {
+  background: rgba(10, 138, 166, 0.085);
+  border-color: rgba(10, 138, 166, 0.26);
+}
+
+[data-theme="daylight"] .bm-api-badge {
+  background: rgba(184, 118, 0, 0.13);
+  color: #845300;
+}
+
+[data-theme="daylight"] .bmd-card {
+  background: #ffffff;
+}
+
+[data-theme="daylight"] .bmd-card:hover {
+  border-color: rgba(10, 138, 166, 0.42);
+}
+
+[data-theme="daylight"] .api-intro {
+  background: rgba(184, 118, 0, 0.065);
+  border-color: rgba(184, 118, 0, 0.22);
+}
+
+[data-theme="daylight"] .map-step-badge {
+  background: rgba(10, 138, 166, 0.12);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .map-step-node.done .map-step-badge {
+  background: rgba(15, 157, 104, 0.16);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .map-connector {
+  background: rgba(10, 138, 166, 0.32);
+}
+
+[data-theme="daylight"] .map-quest-node.merged {
+  background: rgba(120, 73, 184, 0.065);
+  border-color: rgba(120, 73, 184, 0.34);
+}
+
+[data-theme="daylight"] .biome-card.biome-coral_bay {
+  background: linear-gradient(135deg, rgba(14, 165, 183, 0.18), rgba(226, 244, 247, 0.94));
+}
+
+[data-theme="daylight"] .biome-card.biome-azure_trench {
+  background: linear-gradient(135deg, rgba(36, 122, 166, 0.17), rgba(228, 240, 249, 0.94));
+}
+
+[data-theme="daylight"] .biome-card.biome-aurora_sea {
+  background: linear-gradient(135deg, rgba(15, 157, 128, 0.16), rgba(235, 231, 250, 0.94));
+}
+
+[data-theme="daylight"] .biome-card.active {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(184, 118, 0, 0.25);
+}
+
+/* Progress mode toggle */
+[data-theme="daylight"] .progress-mode-switch {
+  background: #e5edf2;
+  border-color: rgba(15, 58, 78, 0.10);
+}
+
+[data-theme="daylight"] .pms-btn.active {
+  background: #ffffff;
+  color: #06667c;
+  box-shadow:
+    0 1px 3px rgba(15, 58, 78, 0.10),
+    inset 0 0 0 1px rgba(10, 138, 166, 0.28);
+}
+
+/* ---------- Daylight: ProgressSwimlane Overrides ---------- */
+[data-theme="daylight"] .psl-shell {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.11);
+  box-shadow: var(--qs-shadow-card);
+}
+
+[data-theme="daylight"] .psl-mode-pill {
+  background: #e8f0f4;
+  border-color: rgba(15, 58, 78, 0.10);
+}
+
+[data-theme="daylight"] .psl-mode-btn.active {
+  background: #ffffff;
+  border-color: rgba(10, 138, 166, 0.34);
+  color: #06667c;
+  box-shadow: 0 1px 2px rgba(15, 58, 78, 0.08);
+}
+
+[data-theme="daylight"] .psl-kpi-strip {
+  background: #f6fafc;
+}
+
+[data-theme="daylight"] .psl-ring-track {
+  stroke: rgba(15, 58, 78, 0.12);
+}
+
+[data-theme="daylight"] .psl-kpi-live-pill {
+  background: rgba(10, 138, 166, 0.11);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .psl-col-header-row {
+  background: #edf3f7;
+}
+
+[data-theme="daylight"] .psl-corner-cell {
+  background: #edf3f7;
+}
+
+[data-theme="daylight"] .psl-lane-label {
+  background: #ffffff;
+}
+
+[data-theme="daylight"] .psl-col-count {
+  background: rgba(15, 58, 78, 0.07);
+}
+
+[data-theme="daylight"] .psl-col-count.count-active {
+  background: rgba(10, 138, 166, 0.12);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .psl-col-count.count-waiting {
+  background: rgba(184, 118, 0, 0.13);
+  color: #845300;
+}
+
+[data-theme="daylight"] .psl-col-count.count-mastered {
+  background: rgba(15, 157, 104, 0.12);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .psl-col-count.count-merged {
+  background: rgba(120, 73, 184, 0.12);
+  color: #5a3194;
+}
+
+[data-theme="daylight"] .psl-human-track {
+  background: #f7fafc;
+}
+
+[data-theme="daylight"] .psl-step-bar {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.11);
+}
+
+[data-theme="daylight"] button.psl-step-bar:hover {
+  border-color: rgba(15, 58, 78, 0.24);
+  background: #f3f8fa;
+}
+
+[data-theme="daylight"] .psl-step-bar.is-done {
+  background: rgba(15, 157, 104, 0.07);
+  border-color: rgba(15, 157, 104, 0.32);
+}
+
+[data-theme="daylight"] button.psl-step-bar.is-done:hover {
+  border-color: rgba(15, 157, 104, 0.52);
+}
+
+[data-theme="daylight"] .psl-step-bar.is-active {
+  background: rgba(10, 138, 166, 0.07);
+  border-color: rgba(10, 138, 166, 0.65);
+  box-shadow: 0 0 0 1px rgba(10, 138, 166, 0.18), 0 4px 12px rgba(10, 138, 166, 0.09);
+}
+
+[data-theme="daylight"] .psl-step-bar.is-pending {
+  background: #f3f7fa;
+  border-color: rgba(15, 58, 78, 0.10);
+}
+
+[data-theme="daylight"] .psl-step-idx {
+  background: rgba(15, 58, 78, 0.08);
+}
+
+[data-theme="daylight"] .psl-step-bar.is-done .psl-step-idx {
+  background: rgba(15, 157, 104, 0.16);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .psl-step-bar.is-active .psl-step-idx {
+  background: rgba(10, 138, 166, 0.15);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .psl-step-now,
+[data-theme="daylight"] .psl-stage-now {
+  background: rgba(10, 138, 166, 0.13);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .psl-step-fanout {
+  background: rgba(15, 58, 78, 0.065);
+}
+
+[data-theme="daylight"] .psl-qcard {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.11);
+  box-shadow: 0 1px 2px rgba(15, 58, 78, 0.04);
+}
+
+[data-theme="daylight"] .psl-qcard:hover {
+  background: #f4f8fb;
+  border-color: rgba(15, 58, 78, 0.24);
+}
+
+[data-theme="daylight"] .psl-qcard.tone-waiting {
+  background: rgba(184, 118, 0, 0.05);
+  border-color: rgba(184, 118, 0, 0.30);
+}
+
+[data-theme="daylight"] .psl-qcard.tone-waiting:hover {
+  background: rgba(184, 118, 0, 0.09);
+  border-color: rgba(184, 118, 0, 0.48);
+}
+
+[data-theme="daylight"] .psl-qcard.tone-merged {
+  background: rgba(120, 73, 184, 0.045);
+  border-color: rgba(120, 73, 184, 0.26);
+}
+
+[data-theme="daylight"] .psl-qcard.tone-merged:hover {
+  background: rgba(120, 73, 184, 0.085);
+  border-color: rgba(120, 73, 184, 0.44);
+}
+
+[data-theme="daylight"] .psl-badge.badge-active,
+[data-theme="daylight"] .psl-tag.tag-readonly {
+  background: rgba(10, 138, 166, 0.11);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .psl-badge.badge-tool,
+[data-theme="daylight"] .psl-badge.badge-waiting,
+[data-theme="daylight"] .psl-tag.tag-tool {
+  background: rgba(184, 118, 0, 0.13);
+  color: #845300;
+}
+
+[data-theme="daylight"] .psl-badge.badge-mastered {
+  background: rgba(15, 157, 104, 0.12);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .psl-badge.badge-merged,
+[data-theme="daylight"] .psl-tag.tag-delegated {
+  background: rgba(120, 73, 184, 0.12);
+  color: #5a3194;
+}
+
+[data-theme="daylight"] .psl-badge.badge-error {
+  background: rgba(196, 77, 45, 0.12);
+  color: #9e391e;
+}
+
+[data-theme="daylight"] .psl-badge.badge-cancelled {
+  background: rgba(15, 58, 78, 0.08);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .psl-issue-strip {
+  background: #f5f9fb;
+}
+
+[data-theme="daylight"] .psl-issue-chip {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.14);
+}
+
+[data-theme="daylight"] .psl-issue-chip:hover {
+  border-color: rgba(15, 58, 78, 0.28);
+}
+
+[data-theme="daylight"] .psl-issue-chip.is-error {
+  background: rgba(196, 77, 45, 0.07);
+  border-color: rgba(196, 77, 45, 0.30);
+  color: #9e391e;
+}
+
+[data-theme="daylight"] .psl-stage-toggle {
+  background: #f3f7fa;
+  border-color: rgba(15, 58, 78, 0.16);
+}
+
+[data-theme="daylight"] .psl-stage-toggle.is-done {
+  background: rgba(15, 157, 104, 0.12);
+  border-color: rgba(15, 157, 104, 0.42);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .psl-stage-toggle.is-active {
+  background: rgba(10, 138, 166, 0.12);
+  border-color: var(--aqua);
+  color: #06667c;
+  box-shadow: 0 0 0 3px rgba(10, 138, 166, 0.12);
+}
+
+[data-theme="daylight"] .psl-stage-toggle.is-free {
+  background: rgba(120, 73, 184, 0.11);
+  border-color: rgba(120, 73, 184, 0.34);
+  color: #5a3194;
+}
+
+[data-theme="daylight"] .psl-stage-row.is-pending .psl-stage-header {
+  box-shadow: inset 3px 0 0 rgba(15, 58, 78, 0.14);
+}
+
+[data-theme="daylight"] .psl-stage-free .psl-stage-header {
+  box-shadow: inset 3px 0 0 rgba(120, 73, 184, 0.55);
+}
+
+[data-theme="daylight"] .psl-stage-track {
+  background: #f8fbfc;
+}
+
+[data-theme="daylight"] .psl-fanout-line.has-cards {
+  background: rgba(10, 138, 166, 0.40);
+}
+
+[data-theme="daylight"] .psl-fanout-line.has-cards.is-free {
+  background: rgba(120, 73, 184, 0.38);
+}
+
+[data-theme="daylight"] .psl-legend {
+  background: #f4f8fa;
+}
+
+[data-theme="daylight"] .psl-swatch.is-jade {
+  background: rgba(15, 157, 104, 0.18);
+  border-color: rgba(15, 157, 104, 0.45);
+}
+
+[data-theme="daylight"] .psl-swatch.is-aqua {
+  background: rgba(10, 138, 166, 0.16);
+  border-color: var(--aqua);
+}
+
+[data-theme="daylight"] .psl-swatch.is-slate {
+  background: #edf3f6;
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+/* ---------- Daylight: ProgressMindmap Overrides ---------- */
+[data-theme="daylight"] .pm-root {
+  background: #edf3f6;
+  border-color: rgba(15, 58, 78, 0.11);
+  box-shadow: var(--qs-shadow-card);
+}
+
+[data-theme="daylight"] .pm-toolbar {
+  background: #ffffff;
+}
+
+[data-theme="daylight"] .pm-legend-pill {
+  background: #f2f6f8;
+  border-color: rgba(15, 58, 78, 0.10);
+  color: var(--text-muted);
+}
+
+[data-theme="daylight"] .pm-dot-running {
+  box-shadow: 0 0 0 2px rgba(10, 138, 166, 0.20);
+}
+
+[data-theme="daylight"] .pm-dot-waiting {
+  box-shadow: 0 0 0 2px rgba(184, 118, 0, 0.18);
+}
+
+[data-theme="daylight"] .pm-dot-merged {
+  box-shadow: 0 0 0 2px rgba(120, 73, 184, 0.18);
+}
+
+[data-theme="daylight"] .pm-zoom-btn,
+[data-theme="daylight"] .pm-zoom-readout,
+[data-theme="daylight"] .pm-reset-btn {
+  background: #f6f9fb;
+  border-color: rgba(15, 58, 78, 0.12);
+}
+
+[data-theme="daylight"] .pm-viewport {
+  background-color: #edf3f6;
+  background-image: radial-gradient(rgba(15, 58, 78, 0.12) 1px, transparent 1px);
+}
+
+[data-theme="daylight"] .pm-edge {
+  stroke: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-port-dot {
+  fill: rgba(15, 58, 78, 0.36);
+  stroke: #edf3f6;
+}
+
+[data-theme="daylight"] .pm-port-root {
+  stroke: #edf3f6;
+}
+
+[data-theme="daylight"] .pm-edge-group.tone-cancelled .pm-edge {
+  stroke: rgba(93, 120, 137, 0.34);
+}
+
+[data-theme="daylight"] .pm-edge-group.tone-suggested .pm-edge {
+  stroke: rgba(93, 120, 137, 0.30);
+}
+
+[data-theme="daylight"] .pm-edge-group.tone-idle .pm-edge {
+  stroke: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-root-node {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.16);
+  box-shadow: 0 1px 2px rgba(15, 58, 78, 0.05), 0 10px 26px rgba(15, 58, 78, 0.08);
+}
+
+[data-theme="daylight"] .pm-ring-track {
+  stroke: rgba(15, 58, 78, 0.12);
+}
+
+[data-theme="daylight"] .pm-step-node {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.12);
+  box-shadow: 0 1px 2px rgba(15, 58, 78, 0.045), 0 4px 12px rgba(15, 58, 78, 0.055);
+}
+
+[data-theme="daylight"] .pm-step-node.is-interactive:hover {
+  background: #f6fafc;
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-step-node.is-done {
+  border-color: rgba(15, 157, 104, 0.38);
+  background: linear-gradient(180deg, rgba(15, 157, 104, 0.065), #ffffff);
+}
+
+[data-theme="daylight"] .pm-step-node.kind-unattached {
+  border-color: rgba(15, 58, 78, 0.16);
+  background: rgba(255, 255, 255, 0.92);
+}
+
+[data-theme="daylight"] .pm-step-node.kind-suggested {
+  border-color: rgba(15, 58, 78, 0.20);
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: none;
+}
+
+[data-theme="daylight"] .pm-step-badge {
+  background: #f2f6f8;
+  border-color: rgba(15, 58, 78, 0.12);
+}
+
+[data-theme="daylight"] .pm-step-badge.is-done {
+  background: rgba(15, 157, 104, 0.13);
+  border-color: rgba(15, 157, 104, 0.44);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .pm-step-badge.is-special {
+  background: rgba(10, 138, 166, 0.10);
+  border-color: rgba(10, 138, 166, 0.30);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .pm-step-badge.is-suggested {
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-leaf-node {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.12);
+  box-shadow: 0 1px 2px rgba(15, 58, 78, 0.04), 0 3px 10px rgba(15, 58, 78, 0.05);
+}
+
+[data-theme="daylight"] .pm-leaf-node:hover {
+  background: #f6fafc;
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-leaf-node.state-running {
+  border-color: rgba(10, 138, 166, 0.42);
+  box-shadow: 0 0 0 1px rgba(10, 138, 166, 0.12), 0 4px 12px rgba(10, 138, 166, 0.08);
+}
+
+[data-theme="daylight"] .pm-leaf-node.state-waiting {
+  border-color: rgba(184, 118, 0, 0.42);
+  background: linear-gradient(180deg, rgba(184, 118, 0, 0.06), #ffffff);
+  box-shadow: 0 0 0 1px rgba(184, 118, 0, 0.10), 0 4px 12px rgba(184, 118, 0, 0.07);
+}
+
+[data-theme="daylight"] .pm-leaf-node.state-mastered {
+  border-color: rgba(15, 157, 104, 0.36);
+  background: linear-gradient(180deg, rgba(15, 157, 104, 0.055), #ffffff);
+}
+
+[data-theme="daylight"] .pm-leaf-node.state-merged {
+  border-color: rgba(120, 73, 184, 0.40);
+  background: linear-gradient(180deg, rgba(120, 73, 184, 0.065), #ffffff);
+  box-shadow: 0 0 0 1px rgba(120, 73, 184, 0.10), 0 4px 12px rgba(120, 73, 184, 0.07);
+}
+
+[data-theme="daylight"] .pm-leaf-node.state-error {
+  border-color: rgba(196, 77, 45, 0.40);
+}
+
+[data-theme="daylight"] .pm-mini-pill.is-mastered,
+[data-theme="daylight"] .pm-status-chip.state-mastered {
+  background: rgba(15, 157, 104, 0.11);
+  border-color: rgba(15, 157, 104, 0.28);
+  color: #096f49;
+}
+
+[data-theme="daylight"] .pm-status-chip.state-running {
+  background: rgba(10, 138, 166, 0.10);
+  border-color: rgba(10, 138, 166, 0.28);
+  color: #06667c;
+}
+
+[data-theme="daylight"] .pm-status-chip.state-waiting {
+  background: rgba(184, 118, 0, 0.12);
+  border-color: rgba(184, 118, 0, 0.30);
+  color: #845300;
+}
+
+[data-theme="daylight"] .pm-status-chip.state-merged {
+  background: rgba(120, 73, 184, 0.12);
+  border-color: rgba(120, 73, 184, 0.30);
+  color: #5a3194;
+}
+
+[data-theme="daylight"] .pm-status-chip.state-error {
+  background: rgba(196, 77, 45, 0.11);
+  border-color: rgba(196, 77, 45, 0.28);
+  color: #9e391e;
+}
+
+[data-theme="daylight"] .pm-status-chip.state-cancelled {
+  background: rgba(15, 58, 78, 0.08);
+  border-color: rgba(15, 58, 78, 0.18);
+  color: var(--text-dim);
+}
+
+[data-theme="daylight"] .pm-leaf-suggested {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(15, 58, 78, 0.22);
+}
+
+[data-theme="daylight"] .pm-leaf-empty {
+  background: rgba(255, 255, 255, 0.48);
+  border-color: rgba(15, 58, 78, 0.16);
+}
+
+[data-theme="daylight"] .pm-no-steps-hint {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(15, 58, 78, 0.18);
+}
+
+/* ==========================================================================
+   Aurora (极光星夜) — Twilight Indigo-Teal Accents & Surface Overrides
+   ========================================================================== */
+[data-theme="aurora"] select option {
+  background: #141e34;
+  color: var(--text-main);
+}
+
+[data-theme="aurora"] .sb-item.active {
+  background: #182540;
+  border-color: rgba(165, 180, 252, 0.16);
+}
+
+[data-theme="aurora"] .sb-icon-pill.on,
+[data-theme="aurora"] .mode-chip.on,
+[data-theme="aurora"] .ms-tab.active,
+[data-theme="aurora"] .mini-pill.active,
+[data-theme="aurora"] .avatar-chip.active {
+  border-color: rgba(94, 234, 212, 0.42);
+  background: rgba(94, 234, 212, 0.12);
+}
+
+[data-theme="aurora"] .sbt-btn.primary,
+[data-theme="aurora"] .mini-save-btn,
+[data-theme="aurora"] .primary-btn-sm,
+[data-theme="aurora"] .dispatch-send-btn {
+  background: var(--aqua);
+  border-color: var(--aqua);
+  color: #082026;
+}
+
+[data-theme="aurora"] .glass {
+  background: rgba(17, 26, 46, 0.92);
+  backdrop-filter: blur(14px);
+  border-color: rgba(165, 180, 252, 0.24);
+  box-shadow: var(--qs-shadow-float);
+}
+
+[data-theme="aurora"] .modal-backdrop {
+  background: rgba(6, 10, 22, 0.68);
+}
+
+[data-theme="aurora"] .toast-banner {
+  background: #182440;
+  border-color: rgba(165, 180, 252, 0.24);
+  box-shadow: var(--qs-shadow-float);
+}
+
+[data-theme="aurora"] .markdown-body {
+  color: #e6ecff;
+}
+
+[data-theme="aurora"] .markdown-body h1,
+[data-theme="aurora"] .markdown-body h2,
+[data-theme="aurora"] .markdown-body h3,
+[data-theme="aurora"] .markdown-body h4 {
+  color: #c7d2fe;
+}
+
+[data-theme="aurora"] .markdown-body code,
+[data-theme="aurora"] .sc-sub code,
+[data-theme="aurora"] .sc-file-hint code,
+[data-theme="aurora"] .api-intro code,
+[data-theme="aurora"] .api-endpoints-list code {
+  background: rgba(94, 234, 212, 0.12);
+  color: #99f6e4;
+}
+
+[data-theme="aurora"] .api-pre {
+  color: #99f6e4;
+}
+
+[data-theme="aurora"] .pill-queued,
+[data-theme="aurora"] .pill-working {
+  background: rgba(94, 234, 212, 0.14);
+  color: #5eead4;
+}
+
+[data-theme="aurora"] .status-pill.pill-merged,
+[data-theme="aurora"] .mq-merged-pill,
+[data-theme="aurora"] .dock-del-badge,
+[data-theme="aurora"] .delegated-chip {
+  background: rgba(165, 180, 252, 0.2);
+  color: #dde3ff;
+}
+
+[data-theme="aurora"] .merge-btn {
+  background: linear-gradient(135deg, #a5b4fc 0%, #5eead4 100%);
+  color: #0b1629;
+}
+
+[data-theme="aurora"] .pms-btn.active {
+  background: #1f2e4d;
+  color: var(--aqua);
+  box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.36);
+}
+
+[data-theme="aurora"] .psl-mode-btn.active {
+  background: rgba(94, 234, 212, 0.14);
+  border-color: rgba(94, 234, 212, 0.34);
+}
+
+[data-theme="aurora"] .psl-col-count.count-active,
+[data-theme="aurora"] .psl-kpi-live-pill,
+[data-theme="aurora"] .psl-step-now,
+[data-theme="aurora"] .psl-stage-now,
+[data-theme="aurora"] .psl-badge.badge-active,
+[data-theme="aurora"] .psl-tag.tag-readonly,
+[data-theme="aurora"] .pm-status-chip.state-running {
+  background: rgba(94, 234, 212, 0.14);
+  border-color: rgba(94, 234, 212, 0.32);
+  color: var(--aqua);
+}
+
+[data-theme="aurora"] .psl-col-count.count-merged,
+[data-theme="aurora"] .psl-badge.badge-merged,
+[data-theme="aurora"] .psl-tag.tag-delegated,
+[data-theme="aurora"] .pm-status-chip.state-merged {
+  background: rgba(165, 180, 252, 0.18);
+  border-color: rgba(165, 180, 252, 0.34);
+  color: var(--purple);
+}
+
+[data-theme="aurora"] .psl-kpi-strip {
+  background: rgba(13, 20, 36, 0.54);
+}
+
+[data-theme="aurora"] .psl-col-header-row {
+  background: rgba(13, 20, 36, 0.72);
+}
+
+[data-theme="aurora"] .psl-corner-cell {
+  background: #121c33;
+}
+
+[data-theme="aurora"] .psl-human-track {
+  background: rgba(13, 20, 36, 0.40);
+}
+
+[data-theme="aurora"] .psl-stage-track {
+  background: rgba(13, 20, 36, 0.30);
+}
+
+[data-theme="aurora"] .psl-issue-strip {
+  background: rgba(13, 20, 36, 0.42);
+}
+
+[data-theme="aurora"] .psl-legend {
+  background: rgba(13, 20, 36, 0.52);
+}
+
+[data-theme="aurora"] .psl-qcard:hover {
+  background: #1b2844;
+  border-color: rgba(165, 180, 252, 0.30);
+}
+
+[data-theme="aurora"] .psl-step-bar.is-active {
+  background: rgba(94, 234, 212, 0.085);
+  border-color: rgba(94, 234, 212, 0.62);
+  box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.2), 0 0 16px rgba(94, 234, 212, 0.12);
+}
+
+[data-theme="aurora"] .pm-legend-pill {
+  background: rgba(13, 20, 36, 0.58);
+}
+
+[data-theme="aurora"] .pm-viewport {
+  background-color: #0e1628;
+  background-image: radial-gradient(rgba(165, 180, 252, 0.10) 1px, transparent 1px);
+}
+
+[data-theme="aurora"] .pm-edge {
+  stroke: rgba(165, 180, 252, 0.22);
+}
+
+[data-theme="aurora"] .pm-step-node.is-done {
+  background: linear-gradient(180deg, rgba(110, 231, 183, 0.085), rgba(23, 34, 58, 0.96));
+}
+
+[data-theme="aurora"] .pm-step-node.kind-unattached {
+  background: rgba(23, 34, 58, 0.88);
+}
+
+[data-theme="aurora"] .pm-step-node.kind-suggested {
+  background: rgba(23, 34, 58, 0.54);
+}
+
+[data-theme="aurora"] .pm-leaf-suggested {
+  background: rgba(23, 34, 58, 0.46);
+}
+
+[data-theme="aurora"] .pm-leaf-empty {
+  background: rgba(23, 34, 58, 0.28);
+}
+
+[data-theme="aurora"] .pm-no-steps-hint {
+  background: rgba(23, 34, 58, 0.38);
+}
+
+/* ---------- Reduced Motion Respect ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  #root,
+  .sidebar,
+  .main-stage,
+  .surface-card,
+  .sb-item,
+  .sb-timer-card,
+  .sb-icon-pill,
+  .toast-banner,
+  .glass,
+  .psl-shell,
+  .psl-kpi-strip,
+  .psl-col-header-row,
+  .psl-corner-cell,
+  .psl-lane-label,
+  .psl-human-track,
+  .psl-stage-track,
+  .psl-legend,
+  .pm-root,
+  .pm-toolbar,
+  .pm-viewport,
+  .pm-root-node,
+  .pm-step-node,
+  .pm-leaf-node,
+  .progress-mode-switch,
+  .pms-btn {
+    transition: none;
+  }
+}

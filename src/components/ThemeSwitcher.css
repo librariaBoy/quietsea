@@ -1,0 +1,140 @@
+/* QuietSea 3-Theme Segmented Swatch Switcher */
+
+.theme-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  width: 100%;
+}
+
+.ts-option {
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.ts-option:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.ts-option.active {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-main);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(3, 10, 18, 0.28);
+}
+
+.ts-option:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.ts-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ts-option.active .ts-swatch {
+  transform: scale(1.06);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    0 0 0 1.5px var(--aqua);
+}
+
+.ts-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Daylight refinements */
+[data-theme="daylight"] .theme-switcher {
+  background: rgba(15, 58, 78, 0.055);
+  border-color: rgba(15, 58, 78, 0.1);
+}
+
+[data-theme="daylight"] .ts-option:hover {
+  background: rgba(15, 58, 78, 0.055);
+  color: var(--text-main);
+}
+
+[data-theme="daylight"] .ts-option.active {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.14);
+  color: var(--text-main);
+  box-shadow: 0 1px 3px rgba(15, 58, 78, 0.12);
+}
+
+[data-theme="daylight"] .ts-swatch {
+  box-shadow: inset 0 0 0 1px rgba(14, 42, 59, 0.22);
+}
+
+[data-theme="daylight"] .ts-option.active .ts-swatch {
+  box-shadow:
+    inset 0 0 0 1px rgba(14, 42, 59, 0.18),
+    0 0 0 1.5px var(--aqua);
+}
+
+/* Aurora refinements */
+[data-theme="aurora"] .theme-switcher {
+  background: #0c1322;
+  border-color: rgba(165, 180, 252, 0.14);
+}
+
+[data-theme="aurora"] .ts-option:hover {
+  background: rgba(165, 180, 252, 0.08);
+}
+
+[data-theme="aurora"] .ts-option.active {
+  background: #1a2642;
+  border-color: rgba(165, 180, 252, 0.26);
+  box-shadow: 0 1px 4px rgba(5, 8, 18, 0.42);
+}
+
+/* Compact sidebar breakpoint */
+@media (max-width: 1020px) {
+  .ts-option {
+    padding: 0 2px;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+
+  .ts-swatch {
+    width: 9px;
+    height: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-option,
+  .ts-swatch {
+    transition: none;
+  }
+}

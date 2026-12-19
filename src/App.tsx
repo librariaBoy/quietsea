@@ -26,13 +26,21 @@ import {
   Lock,
   Zap,
   RefreshCw,
+  GitBranch,
+  LayoutList,
+  Network,
+  Target,
 } from 'lucide-react';
 import { OceanCanvas } from './components/OceanCanvas';
+import { HomeView } from './components/HomeView';
+import { ThemeSwitcher, useTheme } from './components/ThemeSwitcher';
 import { type PresetMainline } from './components/MainlinePanel';
 import { QuestDrawer } from './components/QuestDrawer';
 import { KnowledgeMapModal } from './components/KnowledgeMapModal';
 import { MemorySkillsModal } from './components/MemorySkillsModal';
 import { PersonalAgentModal } from './components/PersonalAgentModal';
+import { ProgressSwimlane } from './components/ProgressSwimlane';
+import { ProgressMindmap } from './components/ProgressMindmap';
 import { useNoiseMonitor } from './hooks/useNoiseMonitor';
 import { oceanAudio } from './audio/oceanAudio';
 import type {
@@ -55,7 +63,8 @@ import {
   TRACK_META,
 } from './types';
 
-type NavView = 'today' | 'quests' | 'bot' | 'memory' | 'ocean';
+type NavView = 'home' | 'today' | 'quests' | 'progress' | 'bot' | 'memory' | 'ocean';
+type ProgressMode = 'swimlane' | 'mindmap';
 type QuestFilter = 'all' | 'active' | 'waiting' | 'mastered';
 
 function formatTimer(sec: number): string {
@@ -70,8 +79,12 @@ export default function App() {
   const [presets, setPresets] = useState<PresetMainline[]>([]);
   const [connected, setConnected] = useState(false);
 
+  // Theme
+  const { theme, setTheme } = useTheme();
+
   // Simple top-level navigation
-  const [view, setView] = useState<NavView>('today');
+  const [view, setView] = useState<NavView>('home');
+  const [progressMode, setProgressMode] = useState<ProgressMode>('mindmap');
   const [questFilter, setQuestFilter] = useState<QuestFilter>('all');
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
@@ -633,11 +646,20 @@ export default function App() {
         <nav className="sb-nav" aria-label="主导航">
           <button
             type="button"
+            className={`sb-item ${view === 'home' ? 'active' : ''}`}
+            onClick={() => setView('home')}
+          >
+            <Home size={16} />
+            <span>首页</span>
+          </button>
+
+          <button
+            type="button"
             className={`sb-item ${view === 'today' ? 'active' : ''}`}
             onClick={() => setView('today')}
           >
-            <Home size={16} />
-            <span>今天</span>
+            <Target size={16} />
+            <span>专注台</span>
           </button>
 
           <button
@@ -652,6 +674,15 @@ export default function App() {
                 {waitingQuests.length > 0 ? waitingQuests.length : `${runningQuests.length}…`}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            className={`sb-item ${view === 'progress' ? 'active' : ''}`}
+            onClick={() => setView('progress')}
+          >
+            <GitBranch size={16} />
+            <span>进度全景</span>
           </button>
 
           <button
@@ -753,6 +784,8 @@ export default function App() {
               <span>海浪</span>
             </button>
           </div>
+
+          <ThemeSwitcher theme={theme} onChange={setTheme} />
         </div>
       </aside>
 
@@ -771,7 +804,26 @@ export default function App() {
           </div>
         )}
 
-        {/* ========== VIEW 1: TODAY (Simple 1-2-3 Home) ========== */}
+        {/* ========== VIEW 0: HOME OVERVIEW (Personal Plans & Panorama) ========== */}
+        {view === 'home' && (
+          <HomeView
+            state={state}
+            agents={agents}
+            noiseState={noise.noiseState}
+            noiseLevel={noise.level}
+            burstSeq={burstSeq}
+            onSelectMainline={(id) => void handleSelectMainline(id)}
+            onToggleStep={(mlId, stepId) => void handleToggleStep(mlId, stepId)}
+            onSelectQuest={openQuestInInbox}
+            onNavigate={(nextView) => setView(nextView)}
+            onStartNewPlan={() => {
+              setView('today');
+              setShowPlanner(true);
+            }}
+          />
+        )}
+
+        {/* ========== VIEW 1: TODAY (Simple 1-2-3 Focus Desk) ========== */}
         {view === 'today' && (
           <div className="today-container">
             {/* Compact Living Ocean Window */}
@@ -803,7 +855,10 @@ export default function App() {
                 <button
                   type="button"
                   className="ow-btn"
-                  onClick={() => setMapOpen(true)}
+                  onClick={() => {
+                    setProgressMode('mindmap');
+                    setView('progress');
+                  }}
                 >
                   <MapIcon size={13} />
                   <span>{mech.mapTitle}</span>
@@ -1308,6 +1363,64 @@ export default function App() {
                 <div className="surface-card empty-detail">
                   <p>左侧还没有任务。去「今天」派一个问题试试吧。</p>
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ========== VIEW 2.5: PROGRESS LANDSCAPE (Swimlane vs Mindmap) ========== */}
+        {view === 'progress' && (
+          <div className="progress-page">
+            <div className="progress-page-head">
+              <div>
+                <div className="rail-eyebrow">
+                  {trackMeta.emoji} {trackMeta.label} · 进度对比视图
+                </div>
+                <h2 className="progress-page-title">
+                  {activeMainline?.title || '进度全景'}
+                </h2>
+              </div>
+              <div className="progress-mode-switch" role="tablist" aria-label="切换进度视图">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={progressMode === 'swimlane'}
+                  className={`pms-btn ${progressMode === 'swimlane' ? 'active' : ''}`}
+                  onClick={() => setProgressMode('swimlane')}
+                >
+                  <LayoutList size={14} />
+                  <span>泳道图</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={progressMode === 'mindmap'}
+                  className={`pms-btn ${progressMode === 'mindmap' ? 'active' : ''}`}
+                  onClick={() => setProgressMode('mindmap')}
+                >
+                  <Network size={14} />
+                  <span>思维导图全景</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="progress-page-body">
+              {progressMode === 'swimlane' ? (
+                <ProgressSwimlane
+                  mainline={activeMainline}
+                  quests={state.quests}
+                  agents={agents}
+                  onSelectQuest={openQuestInInbox}
+                  onToggleStep={(mlId, stepId) => void handleToggleStep(mlId, stepId)}
+                />
+              ) : (
+                <ProgressMindmap
+                  mainline={activeMainline}
+                  quests={state.quests}
+                  agents={agents}
+                  onSelectQuest={openQuestInInbox}
+                  onToggleStep={(mlId, stepId) => void handleToggleStep(mlId, stepId)}
+                />
               )}
             </div>
           </div>
