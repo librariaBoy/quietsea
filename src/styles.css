@@ -866,6 +866,8 @@ select option {
   background: transparent;
   color: var(--aqua);
   font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .compact-quest-list {
