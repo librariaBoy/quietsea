@@ -9,7 +9,7 @@ interface OceanCanvasProps {
   noiseState: NoiseState;
   noiseLevel: number;
   burstSeq: number;
-  variant?: 'full' | 'banner';
+  variant?: 'full' | 'banner' | 'micro';
   onSelectQuest: (questId: string) => void;
   selectedQuestId: string | null;
 }
@@ -710,7 +710,8 @@ export const OceanCanvas: React.FC<OceanCanvasProps> = ({
         selectedQuestId: curSel,
         variant: curVariant,
       } = propsRef.current;
-      const isBanner = curVariant === 'banner';
+      const isMicro = curVariant === 'micro';
+      const isBanner = curVariant === 'banner' || isMicro;
       const pal = BIOME_PALETTES[curOcean.biome] || BIOME_PALETTES.coral_bay;
       syncUnlockedSpecies(curOcean.unlockedCreatures);
 
@@ -1110,7 +1111,7 @@ export const OceanCanvas: React.FC<OceanCanvasProps> = ({
           ctx.fill();
         }
 
-        const scale = isBanner ? 0.72 : q.status === 'waiting_challenge' ? 1.12 : 1.04;
+        const scale = isMicro ? 0.44 : isBanner ? 0.72 : q.status === 'waiting_challenge' ? 1.12 : 1.04;
         if (q.agent === 'codex') {
           drawOctopus(ctx, actor.x, actor.y, scale, t, meta.accent, q.status, 1);
         } else if (q.agent === 'omp') {
@@ -1120,47 +1121,49 @@ export const OceanCanvas: React.FC<OceanCanvasProps> = ({
         }
 
         if (q.status === 'waiting_challenge') {
-          drawTreasureChest(ctx, actor.x + (isBanner ? 24 : 34), actor.y + 4 + Math.sin(t * 2.4) * 2.5, isBanner ? 0.65 : 0.92, t, true);
+          drawTreasureChest(ctx, actor.x + (isMicro ? 14 : isBanner ? 24 : 34), actor.y + 3 + Math.sin(t * 2.4) * 2, isMicro ? 0.44 : isBanner ? 0.65 : 0.92, t, true);
         }
 
-        const shortQ = q.question.length > 8 ? `${q.question.slice(0, 7)}…` : q.question;
-        const label =
-          q.status === 'waiting_challenge'
-            ? `宝箱 · ${shortQ}`
-            : q.status === 'tool_use'
-            ? `工具 · ${q.toolName || 'tool'}`
-            : q.status === 'error'
-            ? `求助 · ${shortQ}`
-            : `${meta.name} · ${shortQ}`;
+        if (!isMicro) {
+          const shortQ = q.question.length > 8 ? `${q.question.slice(0, 7)}…` : q.question;
+          const label =
+            q.status === 'waiting_challenge'
+              ? `宝箱 · ${shortQ}`
+              : q.status === 'tool_use'
+              ? `工具 · ${q.toolName || 'tool'}`
+              : q.status === 'error'
+              ? `求助 · ${shortQ}`
+              : `${meta.name} · ${shortQ}`;
 
-        const pillW = measureRoundPill(ctx, label, true);
-        const pillH = 23;
-        let pillX = Math.max(safeLeft + pillW / 2 - 4, Math.min(safeRight - pillW / 2 + 4, actor.x));
-        let pillY = actor.y - (isBanner ? 34 : 46);
-        for (const prev of placedPills) {
-          const overlapX = Math.abs(pillX - prev.x) < (pillW + prev.w) / 2 + 8;
-          const overlapY = Math.abs(pillY - prev.y) < pillH + 6;
-          if (overlapX && overlapY) pillY = prev.y - pillH - 6;
+          const pillW = measureRoundPill(ctx, label, true);
+          const pillH = 23;
+          let pillX = Math.max(safeLeft + pillW / 2 - 4, Math.min(safeRight - pillW / 2 + 4, actor.x));
+          let pillY = actor.y - (isBanner ? 34 : 46);
+          for (const prev of placedPills) {
+            const overlapX = Math.abs(pillX - prev.x) < (pillW + prev.w) / 2 + 8;
+            const overlapY = Math.abs(pillY - prev.y) < pillH + 6;
+            if (overlapX && overlapY) pillY = prev.y - pillH - 6;
+          }
+          pillY = Math.max(isBanner ? 18 : 30, pillY);
+          placedPills.push({ x: pillX, y: pillY, w: pillW, h: pillH });
+
+          drawRoundPill(ctx, label, pillX, pillY, {
+            bg: q.status === 'waiting_challenge' ? 'rgba(40, 32, 12, 0.8)' : 'rgba(8, 28, 44, 0.76)',
+            border:
+              q.status === 'waiting_challenge'
+                ? 'rgba(255, 214, 102, 0.68)'
+                : q.status === 'error'
+                ? 'rgba(255, 120, 100, 0.65)'
+                : 'rgba(255, 255, 255, 0.2)',
+            color: q.status === 'waiting_challenge' ? '#ffe8a3' : '#e8f7fb',
+            dotColor:
+              q.status === 'waiting_challenge'
+                ? '#ffd166'
+                : q.status === 'error'
+                ? '#ff7864'
+                : meta.accent,
+          });
         }
-        pillY = Math.max(isBanner ? 18 : 30, pillY);
-        placedPills.push({ x: pillX, y: pillY, w: pillW, h: pillH });
-
-        drawRoundPill(ctx, label, pillX, pillY, {
-          bg: q.status === 'waiting_challenge' ? 'rgba(40, 32, 12, 0.8)' : 'rgba(8, 28, 44, 0.76)',
-          border:
-            q.status === 'waiting_challenge'
-              ? 'rgba(255, 214, 102, 0.68)'
-              : q.status === 'error'
-              ? 'rgba(255, 120, 100, 0.65)'
-              : 'rgba(255, 255, 255, 0.2)',
-          color: q.status === 'waiting_challenge' ? '#ffe8a3' : '#e8f7fb',
-          dotColor:
-            q.status === 'waiting_challenge'
-              ? '#ffd166'
-              : q.status === 'error'
-              ? '#ff7864'
-              : meta.accent,
-        });
 
         hitRegions.push({ questId: q.id, x: actor.x, y: actor.y, r: isBanner ? 38 : 54 });
       });

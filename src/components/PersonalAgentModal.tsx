@@ -175,16 +175,14 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
             </h2>
           </div>
         </div>
-        {!inline && (
-          <button
-            type="button"
-            className="icon-btn-sm"
-            onClick={onClose}
-            aria-label="关闭主脑 Bot 面板"
-          >
-            <X size={16} />
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-btn-sm"
+          onClick={onClose}
+          aria-label="关闭主脑 Bot 面板"
+        >
+          <X size={16} />
+        </button>
       </div>
 
         <div className="ms-tabs">
@@ -265,7 +263,7 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                             className={`bmd-card status-${status}`}
                             onClick={() => {
                               onOpenQuest(del.questId);
-                              onClose();
+                              if (!inline) onClose();
                             }}
                           >
                             <span className="bmd-emoji">{meta.emoji}</span>

@@ -1,0 +1,333 @@
+.rm-wrap {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.rm-empty {
+  padding: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.rm-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.rm-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.rm-pct {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.rm-meta {
+  font-size: 12.2px;
+  color: var(--text-dim);
+}
+
+.rm-rail-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.rm-rail-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--jade), var(--aqua));
+  transition: width 0.35s ease;
+}
+
+/* Horizontal Timeline Grid */
+.rm-grid {
+  display: grid;
+  gap: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.rm-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 190px;
+}
+
+.rm-node-line {
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+
+.rm-node-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.rm-node-dot:hover {
+  transform: scale(1.08);
+  border-color: var(--aqua);
+}
+
+.rm-stage.is-done .rm-node-dot {
+  background: var(--jade);
+  border-color: var(--jade);
+  color: #062119;
+}
+
+.rm-stage.is-current .rm-node-dot {
+  border-color: var(--aqua);
+  background: rgba(92, 207, 230, 0.16);
+  color: var(--aqua);
+  box-shadow: 0 0 0 4px rgba(92, 207, 230, 0.12);
+}
+
+.rm-connector {
+  flex: 1;
+  height: 2px;
+  margin-left: 10px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+.rm-stage.is-done .rm-connector {
+  background: rgba(110, 231, 168, 0.52);
+}
+
+/* Soft, airy stage cards */
+.rm-stage-card {
+  flex: 1;
+  border-radius: 14px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s;
+}
+
+.rm-stage.is-current .rm-stage-card {
+  border-color: rgba(92, 207, 230, 0.48);
+  box-shadow: 0 6px 22px rgba(92, 207, 230, 0.08);
+}
+
+.rm-stage.is-done .rm-stage-card {
+  border-color: rgba(110, 231, 168, 0.28);
+}
+
+.rm-sc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.rm-sc-state {
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.rm-stage.is-done .rm-sc-state {
+  color: var(--jade);
+}
+
+.rm-stage.is-current .rm-sc-state {
+  color: var(--aqua);
+}
+
+.rm-sc-min {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  color: var(--text-dim);
+}
+
+.rm-sc-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--text-main);
+}
+
+.rm-sc-desc,
+.rm-sc-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rm-sc-note {
+  color: var(--text-main);
+  padding-left: 8px;
+  border-left: 2px solid var(--jade);
+}
+
+.rm-branches {
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rm-br-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-bottom: 1px;
+}
+
+.rm-br-pill {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  border-radius: 8px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.4px;
+  color: var(--text-main);
+  transition: border-color 0.14s, transform 0.12s;
+}
+
+.rm-br-pill:hover {
+  border-color: var(--aqua);
+  transform: translateY(-1px);
+}
+
+.rm-br-pill.tone-waiting {
+  border-color: rgba(246, 196, 83, 0.45);
+}
+
+.rm-br-pill.tone-merged {
+  border-color: rgba(199, 146, 234, 0.45);
+}
+
+.rm-br-pill.tone-done {
+  border-color: rgba(110, 231, 168, 0.4);
+}
+
+.rm-br-emoji {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.rm-br-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rm-br-more {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 11px;
+  color: var(--aqua);
+  text-align: left;
+}
+
+.rm-loose {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rm-loose-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.rm-loose-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rm-loose-chip {
+  max-width: 240px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  border-radius: 999px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.rm-loose-chip:hover {
+  color: var(--text-main);
+  border-color: var(--aqua);
+}
+
+/* Daylight Light Mode polish */
+[data-theme="daylight"] .rm-stage-card {
+  background: #f7fafc;
+}
+
+[data-theme="daylight"] .rm-stage.is-done .rm-node-dot {
+  color: #ffffff;
+}
+
+[data-theme="daylight"] .rm-stage.is-current .rm-stage-card {
+  background: #ffffff;
+  border-color: rgba(10, 138, 166, 0.45);
+  box-shadow: 0 8px 20px rgba(10, 138, 166, 0.08);
+}
+
+[data-theme="daylight"] .rm-br-pill {
+  background: #ffffff;
+}
+
+[data-theme="daylight"] .rm-loose-chip {
+  background: #f7fafc;
+}

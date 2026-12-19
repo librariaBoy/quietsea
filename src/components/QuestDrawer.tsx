@@ -25,6 +25,9 @@ interface QuestDrawerProps {
   agents: AgentInfo[];
   track?: TaskTrack;
   inline?: boolean;
+  showClose?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
   onClose: () => void;
   onCancel: (id: string) => void;
   onRetry: (id: string, agent: AgentId) => void;
@@ -53,6 +56,9 @@ export const QuestDrawer: React.FC<QuestDrawerProps> = ({
   agents,
   track,
   inline = false,
+  showClose = false,
+  onBack,
+  backLabel = '返回主脑',
   onClose,
   onCancel,
   onRetry,
@@ -165,20 +171,33 @@ export const QuestDrawer: React.FC<QuestDrawerProps> = ({
     <aside className={inline ? 'quest-inline-pane surface-card' : 'quest-drawer glass'}>
       <div className="drawer-header">
         <div className="drawer-agent-row">
-          <span className="drawer-emoji">{meta.emoji}</span>
-          <div>
-            <div className="drawer-meta-top">
-              <span style={{ color: meta.accent, fontWeight: 600 }}>{meta.creatureName}</span>
-              <span className={`status-pill pill-${quest.status}`}>{STATUS_LABEL[quest.status]}</span>
-              {quest.merged && (
-                <span className="status-pill pill-merged">已合并</span>
-              )}
-              {elapsedSec && <span className="drawer-time">{elapsedSec}s</span>}
+          <div className="drawer-head-col">
+            {onBack && (
+              <button
+                type="button"
+                className="drawer-back-btn"
+                onClick={onBack}
+              >
+                ← {backLabel}
+              </button>
+            )}
+            <div className="drawer-agent-line">
+              <span className="drawer-emoji">{meta.emoji}</span>
+              <div>
+                <div className="drawer-meta-top">
+                  <span style={{ color: meta.accent, fontWeight: 600 }}>{meta.creatureName}</span>
+                  <span className={`status-pill pill-${quest.status}`}>{STATUS_LABEL[quest.status]}</span>
+                  {quest.merged && (
+                    <span className="status-pill pill-merged">已合并</span>
+                  )}
+                  {elapsedSec && <span className="drawer-time">{elapsedSec}s</span>}
+                </div>
+                <h3 className="drawer-question">{quest.question}</h3>
+              </div>
             </div>
-            <h3 className="drawer-question">{quest.question}</h3>
           </div>
         </div>
-        {!inline && (
+        {(!inline || showClose) && (
           <button type="button" className="icon-btn-sm" onClick={onClose} title="关闭抽屉">
             <X size={16} />
           </button>
