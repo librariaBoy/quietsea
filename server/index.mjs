@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { actionQuestion, buildQuizPrompt, parseQuiz } from './answer-actions.mjs';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +47,7 @@ import {
   searchDocumentPages,
 } from './documents.mjs';
 
+const quizJobs = new Set();
 const PORT = Number(process.env.PORT || 4310);
 const HOST = process.env.HOST || '127.0.0.1';
 const DIST_DIR = join(process.cwd(), 'dist');
@@ -238,6 +240,7 @@ function launchQuestExecution(quest) {
     : '';
   const prompt = buildQuestPrompt({
     question: quest.question,
+    priorAnswer: quest.sourceAnswerText,
     mainlineTitle: step ? `${mainline.title} / ${step.title}（${step.description}）` : mainline?.title,
     mode: quest.mode,
     track: mainline?.track || quest.track || 'study',
@@ -366,6 +369,9 @@ function createAndLaunchQuest({
   focusPage,
   delegatedBy,
   delegationRationale,
+  sourceAnswer,
+  priorAnswer,
+  answerAction,
 }) {
   const safeAgent = ['pi', 'omp', 'codex'].includes(agent) ? agent : 'pi';
   const safeMode = mode === 'readonly' ? 'readonly' : 'knowledge';
@@ -409,6 +415,19 @@ function createAndLaunchQuest({
     ],
   };
 
+  if (priorAnswer) quest.sourceAnswerText = priorAnswer;
+  if (sourceAnswer) {
+    quest.sourceAnswerId = sourceAnswer.id;
+    quest.answerAction = answerAction;
+    if (answerAction === 'review') {
+      quest.status = 'waiting_challenge';
+      quest.markdownResult = sourceAnswer.text;
+      quest.nextReviewAt = quest.createdAt;
+      quest.events = [];
+    } else {
+      quest.sourceAnswerText = sourceAnswer.text;
+    }
+  }
   state.quests.unshift(quest);
   if (suggestedId && activeMl) {
     const sug = activeMl.suggestedQuests.find((s) => s.id === suggestedId);
@@ -420,7 +439,7 @@ function createAndLaunchQuest({
 
   saveState(state);
   broadcast('quest_updated', quest);
-  launchQuestExecution(quest);
+  if (answerAction !== 'review') launchQuestExecution(quest);
   return quest;
 }
 
@@ -1945,6 +1964,64 @@ async function handleApi(req, res, url) {
     const safeBot = sanitizePersonalAgent(bot);
     broadcast('bot_updated', { personalAgent: safeBot, botMessages: state.botMessages });
     return sendJson(res, 200, { personalAgent: safeBot });
+  }
+
+  if (method === 'POST' && path === '/api/bot/answer-action') {
+    const { messageId, action, questionIndex, optionIndex } = await readJsonBody(req);
+    const agents = await refreshAgents();
+    const answer = state.botMessages.find(m => m.id === messageId && m.role === 'assistant' &&
+      m.mainlineId === state.activeMainlineId);
+    if (!answer) return sendJson(res, 404, { error: '找不到当前主线的回答，请刷新重试' });
+    const notify = () => {
+      saveState(state);
+      broadcast('bot_updated', { personalAgent: sanitizePersonalAgent(state.personalAgent), botMessages: state.botMessages });
+    };
+    const order = action === 'explore' ? ['omp', 'pi', 'codex'] : ['pi', 'omp', 'codex'];
+    const agent = order.find(id => state.personalAgent.allowedWorkers.includes(id) &&
+      agents.some(a => a.id === id && a.available));
+
+    if (action === 'answer') {
+      const item = Number.isInteger(questionIndex) && answer.quiz?.[questionIndex];
+      if (!item || !Number.isInteger(optionIndex) || !item.options[optionIndex]) {
+        return sendJson(res, 400, { error: '请选择有效选项' });
+      }
+      item.selectedIndex ??= optionIndex;
+      notify();
+      return sendJson(res, 200, { quiz: answer.quiz });
+    }
+    if (action === 'quiz') {
+      if (answer.quiz) return sendJson(res, 200, { quiz: answer.quiz });
+      if (!agent) return sendJson(res, 409, { error: '请先启用一个可用的子 CLI' });
+      if (quizJobs.has(answer.id)) return sendJson(res, 409, { error: '这条回答正在出题，请稍候' });
+      quizJobs.add(answer.id);
+      try {
+        const result = await runAgentTask({
+          agent, mode: 'knowledge', prompt: buildQuizPrompt(answer.text),
+          model: resolveAgentModel(agent), cwd: state.cwd || DEFAULT_CWD, timeoutMs: 90000,
+        });
+        answer.quiz = parseQuiz(result.text);
+        answer.quizAgent = agent;
+        notify();
+        return sendJson(res, 200, { quiz: answer.quiz });
+      } catch {
+        return sendJson(res, 502, { error: '未生成完整的三道自测题，请重试' });
+      } finally {
+        quizJobs.delete(answer.id);
+      }
+    }
+    if (!['review', 'explore'].includes(action)) return sendJson(res, 400, { error: '未知操作' });
+    const existing = state.quests.find(q => q.sourceAnswerId === answer.id && q.answerAction === action);
+    if (existing) return sendJson(res, 200, { quest: existing });
+    if (action === 'explore' && !agent) return sendJson(res, 409, { error: '请先启用一个可用的子 CLI' });
+    const topic = answer.sourceQuestion || state.botMessages.slice(0, state.botMessages.indexOf(answer))
+      .reverse().find(m => m.role === 'user' && m.mainlineId === answer.mainlineId &&
+        m.parentStepId === answer.parentStepId)?.text || answer.text;
+    const quest = createAndLaunchQuest({
+      mainlineId: answer.mainlineId, parentStepId: answer.parentStepId,
+      question: actionQuestion(action, topic), agent: agent || 'pi',
+      sourceAnswer: answer, answerAction: action,
+    });
+    return sendJson(res, 201, { quest });
   }
 
   if (method === 'POST' && path === '/api/bot/chat') {

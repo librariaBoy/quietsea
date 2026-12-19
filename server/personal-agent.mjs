@@ -139,7 +139,7 @@ ${message}
 
 ${dispatchInstruction}
 
-优先帮助用户完成当前步骤。若问题偏离当前步骤，简述关联或偏离原因，建议用“暂存”留到稍后，将 offTopic 设为 true，delegations 必须为空，不展开新话题。若有当前步骤，回复末尾给出一项能立刻执行、可验证的具体动作。科研场景区分事实、假设和待验证证据，禁止编造文献。
+优先帮助用户完成当前步骤。若问题偏离当前步骤，简述关联或偏离原因，建议用“暂存”留到稍后，将 offTopic 设为 true，delegations 必须为空，不展开新话题。如有必要，给出一项能立刻执行的具体动作。直接追问无需附加练习或任务。科研场景区分事实、假设和待验证证据，禁止编造文献。
 
 请**只输出**一段合法 JSON（可包裹在 \`\`\`json 代码块中，不要多余文字）：
 {
@@ -323,6 +323,7 @@ export async function runPersonalAgentChat({
         mode,
         docIds: safeDocIds.length > 0 ? safeDocIds : undefined,
         focusPage,
+        priorAnswer: parsed.reply,
         delegatedBy: `${bot.avatar} ${bot.name}`,
         delegationRationale: rationale,
       });
@@ -341,6 +342,7 @@ export async function runPersonalAgentChat({
     id: `bm-${randomUUID().slice(0, 8)}`,
     role: 'assistant',
     text: parsed.reply,
+    sourceQuestion: cleanMsg,
     ts: Date.now(),
     backendUsed,
     model: rawResult.model,

@@ -8,7 +8,7 @@ interface PlanSwitcherProps {
   plans: MainlineGoal[];
   activePlan: MainlineGoal | null;
   onSelect: (id: string) => void;
-  onDelete?: (id: string) => Promise<void>;
+  onDelete?: (id: string) => void;
   onCreateNew: () => void;
 }
 
@@ -20,7 +20,6 @@ export const PlanSwitcher: React.FC<PlanSwitcherProps> = ({
   onCreateNew,
 }) => {
   const [open, setOpen] = useState(false);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -49,16 +48,16 @@ export const PlanSwitcher: React.FC<PlanSwitcherProps> = ({
       <button
         type="button"
         className={`ps-trigger ${open ? 'is-open' : ''}`}
-        aria-haspopup="listbox"
+        aria-controls="plan-menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="ps-trigger-title">{activePlan?.title || '选择计划'}</span>
+        <span className="ps-trigger-title">{activePlan?.title || '暂无主线'}</span>
         <ChevronDown size={17} className={`ps-chevron ${open ? 'rot' : ''}`} />
       </button>
 
       {open && (
-        <div className="ps-menu" role="listbox" aria-label="切换主线计划">
+        <div className="ps-menu" id="plan-menu" role="group" aria-label="切换主线计划">
           <div className="ps-menu-label">切换主线计划（{plans.length}）</div>
           <div className="ps-menu-list">
             {plans.map((plan) => {
@@ -70,69 +69,37 @@ export const PlanSwitcher: React.FC<PlanSwitcherProps> = ({
               const active = plan.id === activePlan?.id;
 
               return (
-                <button
-                  key={plan.id}
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  className={`ps-item ${active ? 'active' : ''}`}
-                  onClick={() => {
-                    onSelect(plan.id);
-                    setOpen(false);
-                  }}
-                >
-                  <div className="ps-item-icon" style={{ background: tm.softBg, color: tm.accent }}>
-                    {tm.emoji}
-                  </div>
-                  <div className="ps-item-body">
-                    <div className="ps-item-top">
-                      <span className="ps-item-title">{plan.title}</span>
-                      <span className="ps-item-pct">{pct}%</span>
+                <div key={plan.id} className={`ps-item ${active ? 'active' : ''}`}>
+                  <button type="button" className="ps-select" aria-current={active}
+                    onClick={() => { onSelect(plan.id); setOpen(false); }}>
+                    <div className="ps-item-icon" style={{ background: tm.softBg, color: tm.accent }}>
+                      {tm.emoji}
                     </div>
-                    <div className="ps-item-meta">
-                      <span>{tm.label}</span>
-                      <span>·</span>
-                      <span>{done}/{steps.length} 步</span>
-                      <span>·</span>
-                      <span>{plan.totalMinutes}m</span>
+                    <div className="ps-item-body">
+                      <div className="ps-item-top">
+                        <span className="ps-item-title">{plan.title}</span>
+                        <span className="ps-item-pct">{pct}%</span>
+                      </div>
+                      <div className="ps-item-meta">
+                        <span>{tm.label}</span>
+                        <span>·</span>
+                        <span>{done}/{steps.length} 步</span>
+                        <span>·</span>
+                        <span>{plan.totalMinutes}m</span>
+                      </div>
                     </div>
-                  </div>
-                  <span className="ps-item-check">
-                    {active && <Check size={14} strokeWidth={2.5} />}
-                  </span>
-                  {onDelete && plans.length > 1 && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      className={`ps-item-del ${confirmId === plan.id ? 'confirm' : ''}`}
-                      title={confirmId === plan.id ? '再次点击确认删除此主线' : '删除此主线'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (confirmId !== plan.id) {
-                          setConfirmId(plan.id);
-                          window.setTimeout(() => setConfirmId((p) => (p === plan.id ? null : p)), 3500);
-                          return;
-                        }
-                        setConfirmId(null);
-                        void onDelete(plan.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (confirmId === plan.id) {
-                            setConfirmId(null);
-                            void onDelete(plan.id);
-                          } else {
-                            setConfirmId(plan.id);
-                          }
-                        }
-                      }}
-                    >
-                      {confirmId === plan.id ? '删?' : <Trash2 size={12} />}
+                    <span className="ps-item-check">
+                      {active && <Check size={14} strokeWidth={2.5} />}
                     </span>
+                  </button>
+                  {onDelete && (
+                    <button type="button" className="ps-item-del" title="删除主线"
+                      aria-label={`删除主线「${plan.title}」`}
+                      onClick={() => { setOpen(false); onDelete(plan.id); }}>
+                      <Trash2 size={15} />
+                    </button>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

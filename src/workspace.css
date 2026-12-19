@@ -23,7 +23,9 @@
 .my-plans {border-top:1px solid var(--border-subtle);padding-top:14px;flex:1;min-height:90px;overflow:auto}
 .my-plans div,.my-plans button {display:flex;align-items:center;color:var(--text-muted);font-size:13px;background:none;border:none;gap:10px}
 .my-plans div {font-size:12px;color:var(--text-dim);justify-content:space-between;margin:0 6px 8px 12px}
-.my-plans>button {width:100%;padding:9px 10px;border-radius:8px}
+.plan-row {display:flex;align-items:center;border-radius:8px;padding-right:3px}
+.my-plans .plan-select {flex:1;min-width:0;padding:9px 4px 9px 10px;border-radius:8px}
+.my-plans .chosen .plan-select {color:var(--text-main)}
 .my-plans button:hover,.my-plans .chosen {color:var(--text-main);background:var(--bg-surface)}
 .my-plans svg,.work-card svg {flex-shrink:0}
 .my-plans span,.note-link span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -627,3 +629,51 @@
 }
 .chat-quote > span { flex: 1; min-width: 0; max-height: 6.4em; overflow: auto; }
 .chat-quote > button { flex-shrink: 0; }
+
+.answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 9px 0 -3px;
+}
+.answer-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+}
+.answer-actions button:hover, .answer-actions button[aria-expanded=true] {
+  background: var(--bg-input);
+  color: var(--aqua);
+}
+.answer-quiz { margin-top: 14px; font-size: 13px; }
+.answer-quiz > strong, .answer-feedback strong { color: var(--aqua); }
+.answer-question { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.answer-question p { margin: 0; }
+.answer-question .qt-quiz-options { margin-top: 8px; }
+.answer-feedback { margin-top: 8px; line-height: 1.7; }
+
+.delete-plan-dialog {
+  margin: auto;
+  width: min(420px, 92vw);
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 18px 64px #00152540;
+  overflow-wrap: anywhere;
+}
+.delete-plan-dialog::backdrop { background: #06152480; backdrop-filter: blur(4px); }
+.delete-plan-dialog h2 { font-size: 17px; margin: 0 0 14px; }
+.delete-plan-dialog p { font-size: 13px; line-height: 1.65; color: var(--text-muted); margin: 6px 0; }
+.delete-plan-dialog [role=alert] { color: var(--danger); }
+.delete-plan-dialog footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+.delete-plan-dialog footer button { padding: 8px 15px; border-radius: 9px; font-size: 13px; }
+.delete-plan-confirm { border: none; color: white; background: #bf383e; }
+.delete-plan-confirm:hover { background: #a72b31; }

@@ -158,6 +158,8 @@ export interface QuestChatMessage {
 }
 
 export interface SideQuest {
+  sourceAnswerId?: string;
+  answerAction?: 'review' | 'explore';
   id: string;
   mainlineId?: string;
   parentStepId?: string;
@@ -308,6 +310,8 @@ export interface BotDelegationRecord {
 }
 
 export interface BotMessage {
+  quiz?: (Omit<QuizChallenge, 'hint'> & { selectedIndex?: number })[];
+  quizAgent?: AgentId;
   mainlineId?: string;
   parentStepId?: string;
   id: string;

@@ -3,6 +3,8 @@ import { parseJsonObject } from './agent-adapters.mjs';
 // Match the request, never the contents of a highlighted passage.
 export function needsDelegation(message) {
   if (/^【引用】\s*>/.test(message) || /不要派发|无需派发|只需回答|不用派发|不要调研/.test(message)) return false;
+  if (/^(请问|请解释|解释一下|什么是|如何理解|为什么|怎么理解)|是什么[？?。]?$/.test(message) &&
+      !/请.{0,6}(派发|核查|查证|检索|调研)/.test(message)) return false;
   return /调研|检索|查证|核查|核对|文献综述|审查|排查|检查代码|代码检查|读源码|复现|消融|设计实验|实验设计|派发|并行|深入探索|整理.{0,18}(对比表|对照表)|对比.{0,20}(方案|论文|实验|数据集)|research|audit|investigate/i.test(message);
 }
 

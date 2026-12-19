@@ -483,17 +483,43 @@ export default function App() {
     [showToast],
   );
 
-  const handleDeleteMainline = useCallback(
-    async (id: string) => {
-      const res = await fetch(`/api/mainlines/${id}`, { method: 'DELETE' });
+  const [deletePlanId, setDeletePlanId] = useState<string | null>(null);
+  const [deletingPlan, setDeletingPlan] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deletePlan = state?.mainlines.find(m => m.id === deletePlanId);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    setDeleteError('');
+    if (deletePlanId) deleteDialogRef.current?.showModal();
+  }, [deletePlanId]);
+
+  const handleDeleteMainline = async () => {
+    if (!deletePlan || deletingPlan) return;
+    const id = deletePlan.id;
+    setDeletingPlan(true);
+    setDeleteError('');
+    try {
+      const res = await fetch(`/api/mainlines/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
       if (!res.ok) {
-        showToast('删除主线失败', 'warn');
+        setDeleteError(data.error || '删除失败，请重试');
         return;
       }
-      showToast('已删除主线', 'info');
-    },
-    [showToast],
-  );
+      // The stream may already have applied this deletion.
+      setState(prev => prev?.mainlines.some(m => m.id === id) ? {
+        ...prev,
+        mainlines: prev.mainlines.filter(m => m.id !== id),
+        activeMainlineId: prev.activeMainlineId === id ? data.activeMainlineId : prev.activeMainlineId,
+      } : prev);
+      setDeletePlanId(null);
+      showToast(`已删除主线「${deletePlan.title}」`, 'info');
+    } catch {
+      setDeleteError('未能确认删除结果，请检查连接后重试');
+    } finally {
+      setDeletingPlan(false);
+    }
+  };
 
   const handleAddStep = async (mlId: string) => {
     const title = newStepTitle.trim();
@@ -1192,11 +1218,20 @@ export default function App() {
         </button>
         <div className="my-plans">
           <div>我的主线<button aria-label="添加主线" onClick={() => setPlannerOpen(true)}><Plus size={16}/></button></div>
-          {state.mainlines.map(m => <button key={m.id} title={m.title} className={m.id===activeMainline?.id?'chosen':''}
-            onClick={() => {setView('plan');void handleSelectMainline(m.id)}}>
-            {m.track==='project'?<Folder size={16}/>:m.track==='research'?<FlaskConical size={16}/>:<BookOpen size={16}/>}
-            <span>{m.title}</span>
-          </button>)}
+          {state.mainlines.map(m => (
+            <section key={m.id} className={`plan-row ${m.id === activeMainline?.id ? 'chosen' : ''}`}>
+              <button type="button" title={m.title} className="plan-select"
+                onClick={() => { setView('plan'); void handleSelectMainline(m.id); }}>
+                {m.track === 'project' ? <Folder size={16}/> : m.track === 'research' ? <FlaskConical size={16}/> : <BookOpen size={16}/>}
+                <span>{m.title}</span>
+              </button>
+              <button type="button" className="ps-item-del" title="删除主线"
+                aria-label={`删除主线「${m.title}」`} onClick={() => setDeletePlanId(m.id)}>
+                <Trash2 size={14}/>
+              </button>
+            </section>
+          ))}
+
         </div>
 
         <div className="sb-footer">
@@ -1288,7 +1323,7 @@ export default function App() {
                 <div className="voyage-type"><Flag size={15}/> 当前主线 <i/> {trackMeta.label}</div>
                 <PlanSwitcher plans={state.mainlines} activePlan={activeMainline}
                   onSelect={id => void handleSelectMainline(id)}
-                  onDelete={handleDeleteMainline}
+                  onDelete={setDeletePlanId}
                   onCreateNew={() => setPlannerOpen(true)}/>
                 <div className="journey"><div><div style={{width: percent + '%'}}/></div><b>{percent}%</b></div>
                 <div className="voyage-actions">
@@ -2043,6 +2078,24 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {deletePlan && (
+        <dialog ref={deleteDialogRef} className="delete-plan-dialog" aria-labelledby="delete-plan-title"
+          onCancel={e => { e.preventDefault(); if (!deletingPlan) setDeletePlanId(null); }}
+          onKeyDown={e => e.stopPropagation()}>
+          <h2 id="delete-plan-title">删除主线「{deletePlan.title}」？</h2>
+          <p>这条主线及其 {deletePlan.steps.length} 个步骤和步骤笔记将被删除，无法撤销。</p>
+          <p>探索任务和文档会保留。主脑对话记录会保留，但无法再从这条主线打开。</p>
+          {state.mainlines.length === 1 && <p>这是最后一条主线，删除后可重新创建。</p>}
+          {deleteError && <p role="alert">{deleteError}</p>}
+          <footer>
+            <button type="button" className="outline" autoFocus disabled={deletingPlan}
+              onClick={() => setDeletePlanId(null)}>取消</button>
+            <button type="button" className="delete-plan-confirm" disabled={deletingPlan}
+              onClick={() => void handleDeleteMainline()}>{deletingPlan ? '删除中…' : '确认删除'}</button>
+          </footer>
+        </dialog>
+      )}
 
       {mapOpen && <div className="modal-backdrop" onClick={() => setMapOpen(false)}>
         <div className="modal-card glass full-route" role="dialog" aria-modal="true" aria-label="主线全图视图" onClick={e => e.stopPropagation()}>

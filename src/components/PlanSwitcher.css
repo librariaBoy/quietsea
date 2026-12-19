@@ -98,7 +98,7 @@
   width: 100%;
   border: none;
   border-radius: 10px;
-  padding: 8px 9px;
+  padding: 0 5px 0 0;
   background: transparent;
   color: var(--text-main);
   display: flex;
@@ -180,36 +180,36 @@
   flex-shrink: 0;
 }
 
-.ps-item-del {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+.ps-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0 8px 9px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+}
+
+.ps-item-del, .my-plans .ps-item-del {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-dim);
-  opacity: 0;
-  transition: opacity 0.14s, color 0.14s, background 0.14s;
-  flex-shrink: 0;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
 }
 
-.ps-item:hover .ps-item-del,
-.ps-item-del.confirm {
-  opacity: 1;
-}
-
-.ps-item-del:hover {
-  color: var(--danger, #ff7b72);
+.ps-item-del:is(:hover, :focus-visible), .my-plans .ps-item-del:is(:hover, :focus-visible) {
+  color: var(--danger);
   background: rgba(255, 123, 114, 0.14);
-}
-
-.ps-item-del.confirm {
-  width: auto;
-  padding: 0 5px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #fff;
-  background: var(--danger, #e5534b);
 }
 
 .ps-menu-foot {

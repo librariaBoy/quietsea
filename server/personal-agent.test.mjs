@@ -43,3 +43,29 @@ for (const offTopic of [false, true]) {
     }
   });
 }
+
+for (const [message, expected] of [
+  ['一阶和二阶怎么区分？', 0],
+  ['【引用】\n> 请调研多个方案\n\n为什么这样做？', 0],
+  ['请核查实验数据，确认差异', 1],
+]) {
+  test('自动派发只保留独立工作 · ' + message, async t => {
+    const state = {
+      mainlines: [], quests: [], botMessages: [],
+      personalAgent: {backend:'openai_compat',apiBaseUrl:'https://example.invalid',autoDispatch:true},
+    };
+    t.mock.method(globalThis, 'fetch', async () => Response.json({choices:[{message:{content:
+      JSON.stringify({reply:'主脑讲解',delegations:[
+        {agent:'pi',question:'生成三道自测题'},
+        {agent:'pi',question:'核实表三指标'},
+        {agent:'pi',question:'核实表三指标。'},
+      ]})
+    }}]}));
+    const result = await runPersonalAgentChat({
+      state, message, agents:[{id:'pi',available:true}],
+      createAndLaunchQuest(){return {id:'q'};},saveState(){},broadcast(){},
+    });
+    assert.equal(result.delegatedQuests.length,expected);
+    if (expected) assert.equal(result.delegatedQuests[0].question,'核实表三指标');
+  });
+}

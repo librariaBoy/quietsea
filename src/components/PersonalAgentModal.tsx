@@ -20,6 +20,7 @@ import {
   Plus,
   FileText,
 } from 'lucide-react';
+import { AnswerActions } from './AnswerActions';
 import { QuoteSelection, UserMessage, withQuote } from './ChatQuote';
 import { MarkdownMath } from './MarkdownMath';
 import { ModelSelect } from './ModelSelect';
@@ -147,11 +148,13 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
     setCliModels(bot.cliModels || {});
     setAllowedWorkers(bot.allowedWorkers);
     setAutoDispatch(bot.autoDispatch);
-    setAllowDispatch(bot.autoDispatch);
+
     setIncludeMemoryContext(bot.includeMemoryContext);
     setApiBaseUrl(bot.apiBaseUrl || '');
     setApiModel(bot.apiModel || '');
   }, [bot]);
+
+  useEffect(() => setAllowDispatch(bot.autoDispatch), [bot.autoDispatch]);
 
   useEffect(() => {
     if (open && tab === 'chat') {
@@ -444,6 +447,14 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                       </div>
                     )}
 
+                    {m.role === 'assistant' && !m.error && activeMainline && (
+                      <AnswerActions message={m} quests={quests} onOpenQuest={onOpenQuest}
+                        onFollowUp={() => {
+                          setQuote(m.text);
+                          inputRef.current?.focus({ preventScroll: true });
+                        }}
+                      />
+                    )}
                     {m.delegations && m.delegations.length > 0 && (
                       <div className="bm-delegations">
                         <div className="bmd-title">
@@ -495,7 +506,7 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                 {sending && (
                   <div className="bot-msg role-assistant thinking">
                     <Loader2 size={14} className="spin" />
-                    <span>{bot.name} 正在思考并规划要派发给子 CLI 的任务…</span>
+                    <span>{bot.name} 正在思考…</span>
                   </div>
                 )}
                 <div ref={bottomRef} />
@@ -605,7 +616,7 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                     checked={allowDispatch}
                     onChange={(e) => setAllowDispatch(e.target.checked)}
                   />
-                  <span>自动拆解并派发子任务给 Pi / OMP / Codex</span>
+                  <span>仅在需要独立调研或验证时自动派发</span>
                 </label>
               </form>
             </div>
@@ -722,7 +733,7 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                   )}
                 </div>
                 {relatedQuests.length === 0 ? (
-                  <p className="brc-desc">开启「自动拆解并派发」，主脑生成的子任务会实时显示在这里。</p>
+                  <p className="brc-desc">开启自动派发，主脑生成的子任务会实时显示在这里。</p>
                 ) : (
                   <div className="brc-quest-list">
                     {relatedQuests.map((q) => {
@@ -935,7 +946,7 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
                   checked={autoDispatch}
                   onChange={(e) => setAutoDispatch(e.target.checked)}
                 />
-                <span>默认允许自动派发子任务给 CLI</span>
+                <span>默认允许为独立调研或验证派发子任务</span>
               </label>
               <label className="worker-check">
                 <input

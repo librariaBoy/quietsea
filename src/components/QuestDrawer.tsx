@@ -227,7 +227,7 @@ export const QuestDrawer: React.FC<QuestDrawerProps> = ({
     setComposerAgent(quest.agent);
     setComposerModel(quest.selectedModel || '');
     setComposerMode(quest.mode || 'knowledge');
-    setActiveTool('none');
+    setActiveTool(quest.answerAction === 'review' && !quest.recallHistory?.length ? 'verify' : 'none');
     setVerifyTab(quest.challenge && !quest.challengeAnsweredCorrectly ? 'quiz' : 'recall');
     setRecallText('');
     setMergeNote(quest.mergeNote || quest.takeaways?.[0] || '');
