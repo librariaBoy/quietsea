@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="190" viewBox="0 0 1120 190" role="img" aria-labelledby="title desc">
+  <title id="title">静界 QuietSea</title>
+  <desc id="desc">让好奇心自由探索，让注意力留在主线</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#d4eff8"/><stop offset=".86" stop-color="#f8fcf8"/>
+    </linearGradient>
+    <linearGradient id="swell" x2="1" y2=".1">
+      <stop stop-color="#42b8c1"/><stop offset=".49" stop-color="#b3e9e9"/><stop offset="1" stop-color="#379abf"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="190" rx="20"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="190" fill="url(#sky)"/>
+    <circle cx="975" cy="99" r="81" fill="#fff7cd" opacity=".26"/>
+    <circle cx="975" cy="99" r="57" fill="#fff7cd" opacity=".52"/>
+    <circle cx="975" cy="99" r="38" fill="#ffdfa1"/>
+    <path fill="#fff" opacity=".74" d="M-15 69Q9 56 28 60Q55 27 91 55Q119 52 129 66L186 70H-15M794 51L827 48Q845 32 864 42Q872 30 893 46L929 51ZM952 98L1028 92Q1042 73 1062 79Q1093 48 1130 76V98Z"/>
+    <g stroke="#4b859c" stroke-width="2.5" fill="none" stroke-linecap="round">
+      <path d="M182 71q10-1 16 7 2-10 14-13M225 51q7 0 12 5 3-7 11-8M258 83q6-1 11 4 1-6 9-8"/>
+    </g>
+    <path fill="#b5dae3" d="M0 89L53 102 95 99 157 117 224 122 278 139H0ZM1120 89L1082 97 1037 116 996 114 954 123 890 131 842 140H1120Z"/>
+    <path fill="#75b6c8" d="M0 98L43 113 74 111 140 136 217 142H0ZM1120 101L1079 112 1056 127 1008 132 953 143H1120Z"/>
+    <path fill="#c6ebee" d="M0 125C196 124 313 155 551 152S973 122 1120 132V190H0Z"/>
+    <path fill="#fff4d1" d="M926 131h101l-54 4h-39zm18 8h52l-19 3h-39zm12 7h31l-18 3z"/>
+    <path fill="url(#swell)" d="M0 140C176 109 286 189 537 164S915 134 1120 153V190H0Z"/>
+    <g transform="translate(866 77)">
+      <path stroke="#28596c" stroke-width="2" d="M0 3v66"/>
+      <path fill="#f09368" d="M-1 3l-18 6 18 4z"/>
+      <path fill="white" d="M-4 15Q-27 37-35 61L-4 57ZM4 6Q24 30 30 57L4 55Z"/>
+      <path fill="#187589" d="M-39 65H36L24 76H-26Z"/>
+      <path fill="#fff" d="M-17 60H7L15 65H-17Z"/>
+    </g>
+    <path fill="#168fa6" d="M0 163C137 129 314 190 499 176S731 142 868 151 1034 137 1120 136V190H0Z"/>
+    <path fill="none" stroke="#dcffff" stroke-width="2" opacity=".8" d="M0 158Q77 140 186 157M723 152Q774 143 867 151T1078 138"/>
+    <path fill="#116786" d="M0 150C148 192 274 147 456 177S784 195 976 167Q1068 155 1120 162V190H0Z"/>
+    <g fill="#11354a" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">
+      <text x="560" y="85" font-size="62" font-weight="750" letter-spacing="-1.5">静界 QuietSea</text>
+      <text x="560" y="128" font-size="26" font-weight="500" fill="#11637a" letter-spacing="2">让好奇心自由探索，让注意力留在主线</text>
+    </g>
+  </g>
+</svg>
