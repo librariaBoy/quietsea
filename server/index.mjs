@@ -7,10 +7,17 @@ import {
   detectAgents,
   runAgentTask,
   buildQuestPrompt,
+  buildQuestFollowUpPrompt,
   buildMainlinePrompt,
   buildExplainPrompt,
+  buildTriagePrompt,
+  buildRecallEvalPrompt,
   parseQuestOutput,
   parseMainlineOutput,
+  parseJsonObject,
+  retrieveRelevantMemory,
+  retrieveWeakConcepts,
+  pickAutoAgent,
 } from './agent-adapters.mjs';
 import { loadState, saveState, evaluateUnlocks } from './state-store.mjs';
 import { createSeedState, PRESET_MAINLINES } from './seed-data.mjs';
@@ -122,9 +129,10 @@ function launchQuestExecution(quest) {
   activeControllers.set(quest.id, controller);
 
   const mainline = state.mainlines.find((m) => m.id === quest.mainlineId);
+  const step = mainline?.steps.find(s => s.id === quest.parentStepId);
   const prompt = buildQuestPrompt({
     question: quest.question,
-    mainlineTitle: mainline?.title,
+    mainlineTitle: step ? `${mainline.title} / ${step.title}（${step.description}）` : mainline?.title,
     mode: quest.mode,
     track: mainline?.track || quest.track || 'study',
   });
@@ -180,7 +188,27 @@ function launchQuestExecution(quest) {
       quest.markdownResult = parsed.markdownResult;
       quest.takeaways = parsed.takeaways;
       quest.challenge = parsed.challenge;
-      quest.rewardXp = quest.agent === 'codex' ? 60 : quest.agent === 'omp' ? 50 : 40;
+      // Uniform learning reward independent of which backend CLI ran
+      quest.rewardXp = 40;
+      quest.messages = [
+        {
+          id: `qm-${randomUUID().slice(0, 8)}`,
+          role: 'user',
+          text: quest.question,
+          ts: quest.startedAt || quest.createdAt,
+        },
+        {
+          id: `qm-${randomUUID().slice(0, 8)}`,
+          role: 'assistant',
+          text: parsed.markdownResult,
+          ts: quest.finishedAt,
+          agent: quest.agent,
+          model: result.model,
+          durationMs: result.durationMs,
+          commandPreview: result.commandPreview,
+          events: [...(quest.events || [])],
+        },
+      ];
 
       pushQuestEvent(quest, {
         kind: 'status',
@@ -248,7 +276,8 @@ function createAndLaunchQuest({
     chestClaimed: false,
     delegatedBy,
     delegationRationale,
-    rewardXp: safeAgent === 'codex' ? 60 : safeAgent === 'omp' ? 50 : 40,
+    masteryLevel: 'unverified',
+    rewardXp: 40,
     events: [
       {
         id: `ev-${randomUUID().slice(0, 8)}`,
@@ -375,6 +404,25 @@ async function handleApi(req, res, url) {
     const totalMinutes = Math.max(15, Math.min(360, Number(body.totalMinutes) || 90));
     if (!goal) return sendJson(res, 400, { error: '请输入目标内容' });
 
+    if (Array.isArray(body.steps)) {
+      const titles = body.steps.map(t => typeof t === 'string' ? t.trim() : '').filter(Boolean);
+      if (!titles.length || titles.length > 20) return sendJson(res, 400, { error: '请填写 1 到 20 个步骤' });
+      const id = `ml-${randomUUID()}`;
+      const mainline = {
+        id, title: goal, rawGoal: goal, track, totalMinutes, createdAt: Date.now(),
+        plannerAgent: 'manual', suggestedQuests: [],
+        steps: titles.map((title, i) => ({
+          id: `${id}-s${i}`, title, description: '', done: false, note: '',
+          durationMin: Math.round(totalMinutes / titles.length),
+        })),
+      };
+      state.mainlines.unshift(mainline);
+      state.activeMainlineId = id;
+      saveState(state);
+      broadcast('mainline_updated', { mainline, activeMainlineId: id });
+      return sendJson(res, 200, { mainline });
+    }
+
     const preferred = ['pi', 'omp', 'codex'].includes(body.agent) ? body.agent : 'pi';
     const agents = cachedAgents.length ? cachedAgents : await detectAgents(getActiveCounts());
     const availableOrder = [preferred, 'pi', 'omp', 'codex'].filter(
@@ -416,6 +464,25 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const ideasMatch = path.match(/^\/api\/mainlines\/([^/]+)\/ideas$/);
+  if (method === 'POST' && ideasMatch) {
+    const body = await readJsonBody(req);
+    const mainline = state.mainlines.find(m => m.id === ideasMatch[1]);
+    if (!mainline) return sendJson(res, 404, { error: '主线不存在' });
+    mainline.ideas ??= [];
+    if (body.removeId) {
+      mainline.ideas = mainline.ideas.filter(i => i.id !== body.removeId);
+    } else {
+      const text = String(body.text || '').trim();
+      if (!text || text.length > 2000) return sendJson(res, 400, { error: '请填写 1 到 2000 字的想法' });
+      const step = mainline.steps.find(s => s.id === body.stepId);
+      mainline.ideas.unshift({ id: randomUUID(), text, stepId: step?.id });
+    }
+    saveState(state);
+    broadcast('mainline_updated', { mainline, activeMainlineId: state.activeMainlineId });
+    return sendJson(res, 200, { mainline });
+  }
+
   const selectMlMatch = path.match(/^\/api\/mainlines\/([^/]+)\/select$/);
   if (method === 'POST' && selectMlMatch) {
     const id = selectMlMatch[1];
@@ -437,19 +504,24 @@ async function handleApi(req, res, url) {
     if (!step) return sendJson(res, 404, { error: '步骤不存在' });
 
     const wasDone = step.done;
+    if (wasDone) step.rewarded = true;
+    if (ml.completedAt) ml.rewarded = true;
     if (typeof body.note === 'string') step.note = body.note;
     if (typeof body.done === 'boolean') step.done = body.done;
     else if (typeof body.note !== 'string') step.done = !step.done;
 
     let reward = null;
-    if (!wasDone && step.done) {
+    if (!wasDone && step.done && !step.rewarded) {
+      step.rewarded = true;
       state.ocean.xp += 20;
       state.ocean.pearls += 6;
       const unlocks = evaluateUnlocks(state);
       reward = { xp: 20, pearls: 6, ...unlocks };
     }
-    if (ml.steps.every((s) => s.done) && !ml.completedAt) {
-      ml.completedAt = Date.now();
+    if (!step.done) delete ml.completedAt;
+    if (ml.steps.every(s => s.done)) ml.completedAt ??= Date.now();
+    if (ml.completedAt && !ml.rewarded) {
+      ml.rewarded = true;
       state.ocean.xp += 80;
       state.ocean.pearls += 25;
       const unlocks = evaluateUnlocks(state);
@@ -472,6 +544,380 @@ async function handleApi(req, res, url) {
     broadcast('mainline_updated', { mainline: ml, activeMainlineId: state.activeMainlineId });
     broadcast('ocean_updated', state.ocean);
     return sendJson(res, 200, { mainline: ml, ocean: state.ocean, reward });
+  }
+
+  // ---- QuietSea v3: Knowledge Gatekeeper Triage ----
+  if (method === 'POST' && path === '/api/triage') {
+    const body = await readJsonBody(req);
+    const question = String(body.question || '').trim();
+    if (!question) return sendJson(res, 400, { error: '请输入你想判断的问题' });
+
+    const remainingMinutes = Math.max(1, Math.min(360, Math.round(Number(body.remainingMinutes) || 25)));
+    const activeMl = state.mainlines.find((m) => m.id === (body.mainlineId || state.activeMainlineId)) || state.mainlines[0];
+    const currentStep = activeMl?.steps.find((s) => !s.done);
+    const track = activeMl?.track || 'study';
+    const mode = body.mode === 'readonly' ? 'readonly' : 'knowledge';
+    const agents = await refreshAgents();
+    const triageAgent = pickAutoAgent({ question: '', mode: 'knowledge', agents });
+    const relevantMemories = retrieveRelevantMemory(state, question, 5);
+    const weakConcepts = retrieveWeakConcepts(state, 4);
+
+    try {
+      const result = await runAgentTask({
+        agent: triageAgent,
+        prompt: buildTriagePrompt({
+          question,
+          mainlineTitle: activeMl?.title,
+          currentStepTitle: currentStep?.title,
+          remainingMinutes,
+          track,
+          relevantMemories,
+          weakConcepts,
+        }),
+        mode: 'knowledge',
+        cwd: state.cwd || DEFAULT_CWD,
+        timeoutMs: 50000,
+      });
+
+      let parsed;
+      try {
+        parsed = parseJsonObject(result.text);
+      } catch {
+        parsed = {
+          verdict: 'defer',
+          verdictReason: '暂未完全判定优先级，已为你保留并转入后台整理。',
+          minimalAnswer: result.text.slice(0, 260),
+          relatedWeakness: '',
+        };
+      }
+
+      const verdict = ['essential', 'defer', 'park'].includes(parsed.verdict) ? parsed.verdict : 'defer';
+      const verdictReason = String(parsed.verdictReason || '').trim() || '结合当前主线与剩余时间做出的建议。';
+      const minimalAnswer = String(parsed.minimalAnswer || '').trim();
+      const relatedWeakness = String(parsed.relatedWeakness || '').trim();
+      const chosenWorker = pickAutoAgent({ question, mode, agents });
+
+      const quest = {
+        id: `q-${randomUUID().slice(0, 8)}`,
+        mainlineId: activeMl?.id,
+        parentStepId: currentStep?.id,
+        track,
+        question,
+        agent: chosenWorker,
+        mode,
+        status: verdict === 'park' ? 'parked' : verdict === 'essential' ? 'waiting_challenge' : 'queued',
+        verdict,
+        verdictReason: relatedWeakness ? `${verdictReason}（历史提醒：${relatedWeakness}）` : verdictReason,
+        minimalAnswer,
+        masteryLevel: 'unverified',
+        createdAt: Date.now(),
+        challengeAttempts: 0,
+        challengeHintsUsed: 0,
+        chestClaimed: false,
+        rewardXp: 40,
+        markdownResult: verdict === 'essential' ? minimalAnswer : undefined,
+        takeaways: verdict === 'essential' ? [verdictReason] : undefined,
+        events: [
+          {
+            id: `ev-${randomUUID().slice(0, 8)}`,
+            ts: Date.now(),
+            kind: 'status',
+            title:
+              verdict === 'essential'
+                ? '守门员裁决：🔴 必须现在懂（最小解释已返回）'
+                : verdict === 'defer'
+                ? '守门员裁决：🟡 可以推迟（已静默转入后台整理）'
+                : '守门员裁决：⚪ 偏离目标（已暂存至好奇心清单）',
+            detail: verdictReason,
+          },
+        ],
+      };
+
+      state.quests.unshift(quest);
+      saveState(state);
+      broadcast('quest_updated', quest);
+
+      if (verdict === 'defer') {
+        launchQuestExecution(quest);
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        verdict,
+        verdictReason: quest.verdictReason,
+        minimalAnswer,
+        relatedWeakness,
+        quest,
+        model: result.model,
+        durationMs: result.durationMs,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { error: err?.message || '守门员判断失败' });
+    }
+  }
+
+  // Trigger exploration later for a parked curiosity item
+  // ---- Multi-turn Follow-up Conversation inside any Quest ----
+  const questChatMatch = path.match(/^\/api\/quests\/([^/]+)\/chat$/);
+  if (method === 'POST' && questChatMatch) {
+    const quest = state.quests.find((q) => q.id === questChatMatch[1]);
+    if (!quest) return sendJson(res, 404, { error: '未找到该对话任务' });
+    if (quest.chatBusy) return sendJson(res, 409, { error: '上一条追问仍在生成中，请稍候' });
+
+    const body = await readJsonBody(req);
+    const text = String(body.message || '').trim();
+    if (!text) return sendJson(res, 400, { error: '请输入追问内容' });
+
+    const agents = await refreshAgents();
+    const requestedAgent = ['pi', 'omp', 'codex'].includes(body.agent) ? body.agent : quest.agent;
+    const chosenAgent = agents.find((a) => a.id === requestedAgent && a.available)
+      ? requestedAgent
+      : pickAutoAgent({ question: text, mode: body.mode || quest.mode, agents });
+    const mode = body.mode === 'readonly' || body.mode === 'knowledge' ? body.mode : quest.mode || 'knowledge';
+
+    // Seed initial turn if this is an older quest without messages[]
+    if (!Array.isArray(quest.messages) || quest.messages.length === 0) {
+      quest.messages = [
+        {
+          id: `qm-${randomUUID().slice(0, 8)}`,
+          role: 'user',
+          text: quest.question,
+          ts: quest.createdAt,
+        },
+      ];
+      if (quest.markdownResult) {
+        quest.messages.push({
+          id: `qm-${randomUUID().slice(0, 8)}`,
+          role: 'assistant',
+          text: quest.markdownResult,
+          ts: quest.finishedAt || quest.createdAt,
+          agent: quest.agent,
+          model: quest.model,
+          durationMs: quest.durationMs,
+          commandPreview: quest.commandPreview,
+          events: [...(quest.events || [])],
+        });
+      }
+    }
+
+    const userMsg = {
+      id: `qm-${randomUUID().slice(0, 8)}`,
+      role: 'user',
+      text,
+      ts: Date.now(),
+    };
+    const turnEvents = [];
+    quest.messages.push(userMsg);
+    quest.chatBusy = true;
+    quest.agent = chosenAgent;
+    quest.mode = mode;
+    saveState(state);
+    broadcast('quest_updated', quest);
+
+    const activeMl = state.mainlines.find((m) => m.id === quest.mainlineId);
+    const relevantMemories = retrieveRelevantMemory(state, `${quest.question} ${text}`, 4);
+
+    try {
+      const result = await runAgentTask({
+        agent: chosenAgent,
+        prompt: buildQuestFollowUpPrompt({
+          question: quest.question,
+          messages: quest.messages.slice(0, -1),
+          userMessage: text,
+          mainlineTitle: activeMl?.title,
+          mode,
+          track: quest.track || activeMl?.track || 'study',
+          relevantMemories,
+        }),
+        mode,
+        cwd: state.cwd || DEFAULT_CWD,
+        timeoutMs: chosenAgent === 'codex' ? 135000 : 95000,
+        onEvent: (evt) => {
+          if (evt.kind === 'tool' || evt.kind === 'status' || evt.kind === 'error') {
+            turnEvents.push({
+              id: `ev-${randomUUID().slice(0, 8)}`,
+              ts: Date.now(),
+              kind: evt.kind,
+              title: evt.title || '状态更新',
+              detail: evt.detail,
+            });
+            if (evt.toolName) quest.toolName = evt.toolName;
+            pushQuestEvent(quest, evt);
+            broadcast('quest_updated', quest);
+          }
+        },
+      });
+
+      const assistantMsg = {
+        id: `qm-${randomUUID().slice(0, 8)}`,
+        role: 'assistant',
+        text: result.text.trim(),
+        ts: Date.now(),
+        agent: chosenAgent,
+        model: result.model,
+        durationMs: result.durationMs,
+        commandPreview: result.commandPreview,
+        events: turnEvents,
+      };
+      quest.messages.push(assistantMsg);
+      quest.markdownResult = quest.markdownResult || assistantMsg.text;
+      quest.chatBusy = false;
+      quest.toolName = undefined;
+      saveState(state);
+      broadcast('quest_updated', quest);
+      return sendJson(res, 200, { ok: true, userMsg, assistantMsg, quest });
+    } catch (err) {
+      const errMsg = {
+        id: `qm-${randomUUID().slice(0, 8)}`,
+        role: 'assistant',
+        text: err?.message || '追问生成失败，请重试或切换伙伴。',
+        ts: Date.now(),
+        agent: chosenAgent,
+        isError: true,
+        events: turnEvents,
+      };
+      quest.messages.push(errMsg);
+      quest.chatBusy = false;
+      quest.toolName = undefined;
+      saveState(state);
+      broadcast('quest_updated', quest);
+      return sendJson(res, 502, { error: errMsg.text, quest });
+    }
+  }
+
+  // ---- Multi-turn Follow-up Conversation ends ----
+  const exploreNowMatch = path.match(/^\/api\/quests\/([^/]+)\/explore-now$/);
+  if (method === 'POST' && exploreNowMatch) {
+    const quest = state.quests.find((q) => q.id === exploreNowMatch[1]);
+    if (!quest) return sendJson(res, 404, { error: '条目不存在' });
+    const agents = await refreshAgents();
+    quest.agent = pickAutoAgent({ question: quest.question, mode: quest.mode, agents });
+    launchQuestExecution(quest);
+    return sendJson(res, 200, { ok: true, quest });
+  }
+
+  // ---- QuietSea v3: Closed-Book Free-Recall & Misconception Diagnosis ----
+  const recallMatch = path.match(/^\/api\/quests\/([^/]+)\/recall$/);
+  if (method === 'POST' && recallMatch) {
+    const quest = state.quests.find((q) => q.id === recallMatch[1]);
+    if (!quest) return sendJson(res, 404, { error: '条目不存在' });
+    const body = await readJsonBody(req);
+    const userRecall = String(body.recall || '').trim();
+    if (userRecall.length < 6) {
+      return sendJson(res, 400, { error: '请至少写一句话，用自己的话复述你的理解。' });
+    }
+
+    const agents = await refreshAgents();
+    const graderAgent = pickAutoAgent({ question: '', mode: 'knowledge', agents });
+    try {
+      const result = await runAgentTask({
+        agent: graderAgent,
+        prompt: buildRecallEvalPrompt({
+          question: quest.question,
+          referenceMarkdown: quest.markdownResult || quest.minimalAnswer || '',
+          userRecall,
+          track: quest.track || 'study',
+        }),
+        mode: 'knowledge',
+        cwd: state.cwd || DEFAULT_CWD,
+        timeoutMs: 50000,
+      });
+
+      const parsed = parseJsonObject(result.text);
+      const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0)));
+      const masteryLevel =
+        score >= 82 ? 'solid' : score >= 55 ? 'partial' : 'weak';
+      const nextReviewDays =
+        Number(parsed.nextReviewDays) > 0
+          ? Math.min(30, Math.round(Number(parsed.nextReviewDays)))
+          : masteryLevel === 'solid'
+          ? 7
+          : masteryLevel === 'partial'
+          ? 3
+          : 1;
+      const understood = Array.isArray(parsed.understood) ? parsed.understood.map(String).slice(0, 3) : [];
+      const misconceptions = Array.isArray(parsed.misconceptions)
+        ? parsed.misconceptions.map(String).filter(Boolean).slice(0, 3)
+        : [];
+      const feedback = String(parsed.feedback || '').trim() || '继续补充核心机制与前提条件。';
+
+      const evaluation = {
+        score,
+        masteryLevel,
+        understood,
+        misconceptions,
+        feedback,
+        nextReviewDays,
+        evaluatedAt: Date.now(),
+        userRecall,
+      };
+
+      quest.recallHistory = [evaluation, ...(quest.recallHistory || []).slice(0, 9)];
+      quest.masteryLevel = masteryLevel;
+      quest.nextReviewAt = Date.now() + nextReviewDays * 24 * 60 * 60 * 1000;
+      quest.status = masteryLevel === 'solid' ? 'mastered' : 'waiting_challenge';
+
+      // Feed real misconceptions back into long-term memory so future triage warns the user!
+      let recordedMisconception = false;
+      if (misconceptions.length > 0) {
+        const memTitle = `易混淆：${quest.question.slice(0, 26)}`;
+        const existing = state.memories.find((m) => m.title === memTitle);
+        if (existing) {
+          existing.content = misconceptions.join('；');
+          existing.updatedAt = Date.now();
+        } else {
+          state.memories.unshift({
+            id: `mem-${randomUUID().slice(0, 8)}`,
+            track: quest.track || 'study',
+            title: memTitle,
+            content: misconceptions.join('；'),
+            tags: ['误区', '薄弱'],
+            source: `闭卷复述诊断 · ${score}分`,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+        }
+        syncMemoryAndSkillsToDisk(state);
+        recordedMisconception = true;
+      }
+
+      if (!quest.chestClaimed && masteryLevel === 'solid') {
+        quest.chestClaimed = true;
+        state.ocean.xp += 40;
+        state.ocean.pearls += 10;
+        state.ocean.reviewsCompleted += 1;
+        evaluateUnlocks(state, { firstTryCorrect: quest.recallHistory.length === 1 });
+      } else {
+        state.ocean.reviewsCompleted += 1;
+      }
+
+      pushQuestEvent(quest, {
+        kind: 'status',
+        title: `闭卷复述评估：${score} 分（${masteryLevel === 'solid' ? '牢固掌握' : masteryLevel === 'partial' ? '初步掌握' : '仍薄弱'}）`,
+        detail: `建议 ${nextReviewDays} 天后复习`,
+      });
+
+      saveState(state);
+      broadcast('quest_updated', quest);
+      broadcast('ocean_updated', state.ocean);
+      if (recordedMisconception) {
+        broadcast('automation_updated', {
+          automation: state.automation,
+          memories: state.memories,
+          skills: state.skills,
+        });
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        evaluation,
+        quest,
+        ocean: state.ocean,
+        recordedMisconception,
+      });
+    } catch (err) {
+      return sendJson(res, 502, { error: err?.message || '闭卷复述评估失败' });
+    }
   }
 
   if (method === 'POST' && path === '/api/quests') {
@@ -981,6 +1427,10 @@ async function handleApi(req, res, url) {
     const message = String(body.message || '').trim();
     if (!message) return sendJson(res, 400, { error: '请输入你想对主脑 Bot 说的话' });
     const agents = await refreshAgents();
+    if ('mainlineId' in body && (body.mainlineId !== state.activeMainlineId ||
+      body.stepId !== state.mainlines.find(m => m.id === state.activeMainlineId)?.steps.find(s => !s.done)?.id)) {
+      return sendJson(res, 409, { error: '当前步骤已变化，请确认后重新发送' });
+    }
     try {
       const out = await runPersonalAgentChat({
         state,
@@ -1005,8 +1455,11 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'POST' && path === '/api/bot/clear') {
+    const body = await readJsonBody(req);
     state.botMessages = [
+      ...(body.mainlineId ? state.botMessages.filter(m => m.mainlineId !== body.mainlineId) : []),
       {
+        mainlineId: body.mainlineId,
         id: `bm-${randomUUID().slice(0, 8)}`,
         role: 'assistant',
         text: `已清空历史对话。我是「${state.personalAgent.name}」，随时告诉我你的新目标或需要派发给 CLI 的子任务。`,

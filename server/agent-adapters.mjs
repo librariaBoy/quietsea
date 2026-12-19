@@ -650,6 +650,43 @@ export function buildQuestPrompt({ question, mainlineTitle, mode, track = 'study
 \`\`\``;
 }
 
+export function buildQuestFollowUpPrompt({
+  question,
+  messages,
+  userMessage,
+  mainlineTitle,
+  mode,
+  track = 'study',
+  relevantMemories = [],
+}) {
+  const modeHint =
+    mode === 'readonly'
+      ? '如当前工作区与问题相关，可使用只读工具核查真实文件，不要修改任何文件。'
+      : '请直接基于知识回答，保持精炼、清晰、有条理。';
+  const trackLabel = track === 'research' ? '科研任务' : track === 'project' ? '项目开发' : '学习任务';
+  const history = (messages || [])
+    .slice(-8)
+    .map((m) => `${m.role === 'user' ? '用户' : '助手'}: ${(m.text || '').slice(0, 900)}`)
+    .join('\n\n');
+  const memText = relevantMemories.length
+    ? relevantMemories.map((m) => `- ${m.title}`).join('\n')
+    : '';
+
+  return `你是 QuietSea（静界）中正在与用户连续对话的 AI 助手。
+当前场景：${trackLabel}｜主线：「${mainlineTitle || '自主学习'}」
+原始支线问题：${question}
+${memText ? `相关历史记忆/易混淆点：\n${memText}\n` : ''}
+工具约束：${modeHint}
+
+最近对话上下文：
+${history || `用户: ${question}`}
+
+用户本轮追问：
+${userMessage}
+
+请直接用中文 Markdown 回复（支持 $...$ 和 $$...$$ LaTeX 公式、代码与表格），简洁切中重点，不要再输出 quietsea_json 代码块。`;
+}
+
 export function buildMainlinePrompt({ goal, totalMinutes, track = 'study' }) {
   const trackGuide =
     track === 'project'
@@ -765,18 +802,9 @@ export function parseQuestOutput(rawText, question) {
   }
 
   if (!challenge) {
-    challenge = {
-      question: `回顾「${question.slice(0, 28)}」，你认为最符合这份探索笔记核心结论的做法是？`,
-      hint: '先快速浏览上面的关键结论，再判断哪一项把问题放回了主线。',
-      options: [
-        '抓住核心权衡与适用场景，用它指导主线理解',
-        '忽略前提条件，死记一个固定答案直接套用',
-        '把衍生问题无限展开，完全放弃原本的学习主线',
-        '只看 AI 结论不做验证，直接复制到实验报告',
-      ],
-      correctIndex: 0,
-      explanation: '真正掌握衍生知识的关键在于理解它的前提与权衡，并让它反过来服务于主线学习目标。',
-    };
+    // Do NOT fabricate a fake fixed-A multiple-choice question that creates an illusion of mastery.
+    // The user will verify genuine understanding via closed-book free-recall explanation.
+    challenge = undefined;
   }
 
   return {
@@ -787,6 +815,157 @@ export function parseQuestOutput(rawText, question) {
         : ['已带回后台探索笔记，建议花 1 分钟通读。', '点击下方知识挑战即可解锁深海宝箱奖励。'],
     challenge,
   };
+}
+
+export function retrieveRelevantMemory(state, queryText, limit = 5) {
+  const raw = String(queryText || '').toLowerCase();
+  const tokens = raw
+    .split(/[\s,，。.？?！!：:；;、（）()\[\]"'\/_-]+/)
+    .filter((t) => t.length >= 2);
+  // Also add 2-char bigrams for Chinese phrases
+  const cjk = raw.replace(/[^\u4e00-\u9fa5]/g, '');
+  for (let i = 0; i < cjk.length - 1; i++) {
+    tokens.push(cjk.slice(i, i + 2));
+  }
+  const uniqTokens = [...new Set(tokens)];
+
+  const scored = (state.memories || []).map((m) => {
+    const hay = `${m.title} ${m.content} ${(m.tags || []).join(' ')}`.toLowerCase();
+    let score = 0;
+    for (const tk of uniqTokens) {
+      if (hay.includes(tk)) score += tk.length >= 3 ? 3 : 1;
+    }
+    const isMisconception = (m.tags || []).some((tg) => tg.includes('误区') || tg.includes('薄弱'));
+    if (isMisconception) score += 2.5;
+    return { item: m, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || (b.item.updatedAt || 0) - (a.item.updatedAt || 0));
+  return scored
+    .filter((s, i) => s.score > 0 || i < 2)
+    .slice(0, limit)
+    .map((s) => s.item);
+}
+
+export function retrieveWeakConcepts(state, limit = 4) {
+  return (state.quests || [])
+    .filter((q) => q.masteryLevel === 'weak' || q.masteryLevel === 'partial')
+    .slice(0, limit)
+    .map((q) => ({
+      question: q.question,
+      masteryLevel: q.masteryLevel,
+      latestMisconception: q.recallHistory?.[0]?.misconceptions?.[0],
+    }));
+}
+
+export function pickAutoAgent({ question, mode, agents }) {
+  const available = new Set((agents || []).filter((a) => a.available).map((a) => a.id));
+  const q = String(question || '').toLowerCase();
+  let preferred = 'pi';
+  if (mode === 'readonly' || /代码|源码|文件|bug|实现|原型|重构|server\/|src\//.test(q)) {
+    preferred = 'codex';
+  } else if (/对比|区别|优缺点|审稿|实验矩阵|公平性|比较|权衡|框架/.test(q)) {
+    preferred = 'omp';
+  }
+  for (const id of [preferred, 'pi', 'omp', 'codex']) {
+    if (available.has(id)) return id;
+  }
+  return 'pi';
+}
+
+export function buildTriagePrompt({
+  question,
+  mainlineTitle,
+  currentStepTitle,
+  remainingMinutes,
+  track = 'study',
+  relevantMemories = [],
+  weakConcepts = [],
+}) {
+  const memText =
+    relevantMemories.length > 0
+      ? relevantMemories.map((m) => `- [${(m.tags || []).join('/') || m.track}] ${m.title}：${m.content.slice(0, 110)}`).join('\n')
+      : '（暂无直接相关记忆）';
+  const weakText =
+    weakConcepts.length > 0
+      ? weakConcepts.map((w) => `- ${w.question}（${w.masteryLevel}${w.latestMisconception ? `，曾混淆：${w.latestMisconception}` : ''}）`).join('\n')
+      : '（暂无记录薄弱点）';
+
+  return `你是 QuietSea（静界）的「防知识套娃守门员」。当其他 AI 都在迎合地长篇回答每一个问题时，你的职责是**克制地帮用户判断：现在值不值得问这个问题？**
+
+当前场景：${track}
+当前主线：${mainlineTitle || '自主学习'}
+正在进行的步骤：${currentStepTitle || '无具体步骤'}
+本轮剩余专注时间：约 ${remainingMinutes} 分钟
+
+用户历史相关记忆（含过往误区）：
+${memText}
+
+用户历史薄弱知识点：
+${weakText}
+
+用户刚刚冒出的疑问：
+${question}
+
+请严格输出合法 JSON（可包在 \`\`\`json 代码块中，不要多余文字）：
+{
+  "verdict": "essential | defer | park",
+  "verdictReason": "一句话直击要害地说明为什么判为必须懂/可推迟/偏离目标（结合当前主线、剩余时间，如果命中历史误区请点出来）",
+  "minimalAnswer": "若 verdict=essential：给出最小必要解释（3~5句以内，能用 LaTeX 公式就用 $...$，只补卡点不展开教材）；若 verdict=defer：给出一句话直觉（让用户安心先跳过，系统会静默后台深挖）；若 verdict=park：一句温和的收束提示（告诉用户已暂存进好奇心清单，现在回主线）。",
+  "relatedWeakness": "若命中某条历史误区/薄弱点请用一句话提醒，否则留空字符串"
+}
+
+裁决标准（宁可克制，不要纵容知识套娃！）：
+- essential（🔴 必须现在懂）：不懂它就无法推进「正在进行的步骤」。
+- defer（🟡 可以推迟）：对整体有帮助或值得对比验证，但不阻塞眼前这一步，适合静默放入后台整理、稍后再看。
+- park（⚪ 偏离目标）：底层数学/历史溯源、工程优化发散、或与当前主线目标距离太远的问题——直接暂存到好奇心清单，不要耗费时间展开！`;
+}
+
+export function buildRecallEvalPrompt({ question, referenceMarkdown, userRecall, track = 'study' }) {
+  const focus =
+    track === 'research'
+      ? '重点评估论证与证据是否充分、边界条件是否交代清楚。'
+      : track === 'project'
+      ? '重点评估方案权衡、边界异常与是否真正满足需求。'
+      : '重点评估是否能用自己的话讲清核心因果机制，而不是背诵字面词句。';
+
+  return `你是 QuietSea（静界）的理解验收导师。用户刚刚在**隐藏资料**的情况下，用自己的话复述对以下问题的理解。请你像严格的答辩老师一样真实诊断，不要廉价鼓励！
+
+问题：${question}
+参考笔记：
+${(referenceMarkdown || '').slice(0, 1200)}
+
+用户的闭卷复述：
+${userRecall}
+
+评价要求：${focus}
+
+请严格输出合法 JSON（可包在 \`\`\`json 代码块中，不要多余文字）：
+{
+  "score": 72,
+  "masteryLevel": "weak | partial | solid",
+  "understood": ["他确实讲对了的 1~2 个点"],
+  "misconceptions": ["他漏掉的关键前提或具体误解（若无则空数组）"],
+  "feedback": "2~3 句坦诚、具体、帮他真正补上缺口的点评（可用 $...$ 写公式）",
+  "nextReviewDays": 3
+}
+
+评分标准：
+- 0~54 → masteryLevel="weak", nextReviewDays=1
+- 55~81 → masteryLevel="partial", nextReviewDays=3
+- 82~100 → masteryLevel="solid", nextReviewDays=7`;
+}
+
+export function parseJsonObject(rawText) {
+  const safe = (rawText || '').trim();
+  const fenced = safe.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  let candidate = fenced ? fenced[1].trim() : safe;
+  if (!candidate.startsWith('{')) {
+    const s = candidate.indexOf('{');
+    const e = candidate.lastIndexOf('}');
+    if (s !== -1 && e > s) candidate = candidate.slice(s, e + 1);
+  }
+  return JSON.parse(candidate);
 }
 
 export function parseMainlineOutput(rawText, goal, totalMinutes) {

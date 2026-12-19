@@ -1,0 +1,164 @@
+.cs-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.cs-wrap.cs-full {
+  width: 100%;
+}
+
+.cs-trigger {
+  height: 32px;
+  width: 100%;
+  padding: 0 9px 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 12.2px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.cs-trigger:hover:not(:disabled),
+.cs-trigger.is-open {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-hover);
+}
+
+.cs-trigger.is-open {
+  border-color: var(--aqua);
+}
+
+.cs-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-chevron {
+  color: var(--text-dim);
+  flex-shrink: 0;
+  transition: transform 0.16s ease, color 0.14s;
+}
+
+.cs-trigger.is-open .cs-chevron {
+  transform: rotate(180deg);
+  color: var(--aqua);
+}
+
+.cs-menu {
+  position: absolute;
+  left: 0;
+  z-index: 90;
+  min-width: max(168px, 100%);
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow:
+    0 16px 38px rgba(4, 14, 24, 0.34),
+    0 2px 8px rgba(4, 14, 24, 0.16);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: csMenuIn 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cs-menu.placement-bottom {
+  top: calc(100% + 5px);
+}
+
+.cs-menu.placement-top {
+  bottom: calc(100% + 5px);
+}
+
+@keyframes csMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cs-option {
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 12.4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+
+.cs-option:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.cs-option.active {
+  background: rgba(92, 207, 230, 0.12);
+  font-weight: 600;
+}
+
+.cs-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cs-opt-hint {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.cs-opt-check {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aqua);
+  flex-shrink: 0;
+}
+
+[data-theme="daylight"] .cs-trigger {
+  background: #ffffff;
+}
+
+[data-theme="daylight"] .cs-trigger:hover:not(:disabled),
+[data-theme="daylight"] .cs-trigger.is-open {
+  background: #f5fafc;
+}
+
+[data-theme="daylight"] .cs-menu {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.14);
+  box-shadow:
+    0 18px 40px rgba(15, 42, 60, 0.14),
+    0 2px 6px rgba(15, 42, 60, 0.06);
+}
+
+[data-theme="daylight"] .cs-option:hover:not(:disabled) {
+  background: #f1f6f9;
+}
+
+[data-theme="daylight"] .cs-option.active {
+  background: rgba(10, 138, 166, 0.1);
+}

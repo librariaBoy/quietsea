@@ -30,6 +30,7 @@ interface PersonalAgentModalProps {
   onClose: () => void;
   bot: PersonalAgentConfig;
   messages: BotMessage[];
+  legacyMessages: BotMessage[];
   agents: AgentInfo[];
   quests: SideQuest[];
   activeMainline: MainlineGoal | null;
@@ -39,23 +40,21 @@ interface PersonalAgentModalProps {
   onSendChat: (message: string, allowDispatch: boolean) => Promise<void>;
   onSaveConfig: (patch: Partial<PersonalAgentConfig> & { apiKey?: string; clearApiKey?: boolean }) => Promise<void>;
   onClearChat: () => Promise<void>;
+  onReturn: () => void;
+  onPark: (text:string) => Promise<boolean>;
   onOpenQuest: (questId: string) => void;
 }
 
 const AVATAR_PRESETS = ['🐋', '🧭', '🪼', '🦉', '🤖', '🌊'];
 
-const STARTER_PROMPTS = [
-  '帮我梳理当前主线怎么推进更高效，并把适合后台查证的 2 个子任务分别派给合适的 CLI。',
-  '只读排查 server/index.mjs 的安全边界，同时整理一份科研/项目复盘清单，自动派发子任务。',
-  '给我出 1 个能检验我是否真正掌握今天主线知识点的追问，不用派子任务。',
-];
+const STARTER_PROMPTS = ['把这一步拆成一个五分钟能完成的动作。','给我一道自测题，先不要给答案。','我聊偏了，帮我回到当前步骤。'];
 
 export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
   open,
   inline = false,
   onClose,
   bot,
-  messages,
+  messages, legacyMessages,
   agents,
   quests,
   activeMainline,
@@ -65,9 +64,13 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
   onSendChat,
   onSaveConfig,
   onClearChat,
-  onOpenQuest,
+  onPark, onReturn, onOpenQuest,
 }) => {
   const [tab, setTab] = useState<'chat' | 'config' | 'api'>('chat');
+  const current = activeMainline?.steps.find(s => !s.done);
+  const turns = messages.filter(m=>m.parentStepId===current?.id && m.role==='assistant').length;
+  const [dismissed, setDismissed] = useState('');
+  const reminder = current && turns > 0 && turns % 3 === 0 && dismissed !== current.id+':'+turns;
   const [draft, setDraft] = useState('');
   const [allowDispatch, setAllowDispatch] = useState(bot.autoDispatch);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -225,19 +228,36 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
               <button
                 type="button"
                 className="ghost-btn-xs ml-auto"
-                onClick={() => void onClearChat()}
-                title="清空对话"
+                onClick={() => {if(window.confirm('清空当前主线的聊天记录？')) void onClearChat()}}
+                title="清空当前主线对话"
               >
                 <Trash2 size={11} />
                 <span>清空</span>
               </button>
             </div>
 
+            {activeMainline && <button className="back-line" onClick={onReturn}>
+              <span>{activeMainline.steps.find(s=>!s.done)?.title || '主线已完成'}</span>返回主线 ↗
+            </button>}
+            {reminder && !sending && <div className="refocus">
+              这一步已聊了 {turns} 轮。现在能动手了吗？
+              <button className="plain" onClick={onReturn}>返回主线</button>
+              <button className="plain" onClick={()=>setDismissed(current.id+':'+turns)}>继续聊</button>
+            </div>}
             <div className="bot-messages">
+              {!!legacyMessages.length && activeMainline && <details className="old-chat">
+                <summary>旧版对话 · 未关联主线（{legacyMessages.length}）</summary>
+                {legacyMessages.map(m=><p key={m.id}>{m.role==='user'?'你':bot.name} · {m.text}</p>)}
+              </details>}
+              {!messages.length && current && <div className="chat-intro">
+                <b>这一步要做什么？</b>
+                <p>{current.description || current.title}</p>
+                {current.note && <p>上次记录 · {current.note}</p>}
+              </div>}
               {messages.map((m) => (
                 <div key={m.id} className={`bot-msg role-${m.role}`}>
                   <div className="bm-head">
-                    <span>{m.role === 'user' ? '你' : `${bot.avatar} ${bot.name}`}</span>
+                    <span>{m.role === 'user' ? '你 · '+(activeMainline?.steps.find(s=>s.id===m.parentStepId)?.title || '自由对话') : `${bot.avatar} ${bot.name}`}</span>
                     {m.source === 'api' && <span className="bm-api-badge">API 调用</span>}
                     {m.durationMs && (
                       <span className="bm-meta">{(m.durationMs / 1000).toFixed(1)}s</span>
@@ -319,29 +339,33 @@ export const PersonalAgentModal: React.FC<PersonalAgentModalProps> = ({
             )}
 
             <form className="bot-input-bar" onSubmit={handleChatSubmit}>
+              <div className="bot-input-row">
+                <input
+                  type="text"
+                  className="bot-input"
+                  placeholder={`向 ${bot.name} 提问，或自动派发子任务给 CLI…`}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                {activeMainline && <button type="button" className="plain" disabled={!draft.trim()}
+                  onClick={async () => {if(await onPark(draft)) {setDraft('');onReturn()}}}>暂存</button>}
+                <button
+                  type="submit"
+                  className="dispatch-send-btn"
+                  disabled={sending || !draft.trim()}
+                >
+                  {sending ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+                  <span>发送</span>
+                </button>
+              </div>
               <label className="auto-dispatch-toggle">
                 <input
                   type="checkbox"
                   checked={allowDispatch}
                   onChange={(e) => setAllowDispatch(e.target.checked)}
                 />
-                <span>自动派发子任务</span>
+                <span>自动拆解并派发子任务给 Pi / OMP / Codex</span>
               </label>
-              <input
-                type="text"
-                className="bot-input"
-                placeholder={`向 ${bot.name} 提问，或让它帮你拆解并派发子任务给 Pi / OMP / Codex…`}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="dispatch-send-btn"
-                disabled={sending || !draft.trim()}
-              >
-                {sending ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
-                <span>发送</span>
-              </button>
             </form>
           </div>
         )}

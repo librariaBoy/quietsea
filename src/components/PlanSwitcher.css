@@ -1,0 +1,236 @@
+.ps-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ps-trigger {
+  height: 40px;
+  padding: 0 12px 0 6px;
+  margin-left: -6px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(460px, 68vw);
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.ps-trigger:hover,
+.ps-trigger.is-open {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.ps-trigger-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-chevron {
+  color: var(--text-dim);
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.14s;
+}
+
+.ps-trigger:hover .ps-chevron,
+.ps-trigger.is-open .ps-chevron {
+  color: var(--text-main);
+}
+
+.ps-chevron.rot {
+  transform: rotate(180deg);
+}
+
+/* Crisp elevated popover menu */
+.ps-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -6px;
+  z-index: 55;
+  width: 332px;
+  max-width: calc(100vw - 48px);
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow:
+    0 18px 42px rgba(4, 14, 24, 0.34),
+    0 2px 8px rgba(4, 14, 24, 0.18);
+  padding: 6px;
+  transform-origin: top left;
+  animation: psMenuIn 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes psMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ps-menu-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.ps-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.ps-item {
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 9px;
+  background: transparent;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.ps-item:hover {
+  background: var(--bg-surface-hover);
+}
+
+.ps-item.active {
+  background: rgba(92, 207, 230, 0.11);
+}
+
+.ps-item-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ps-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-item-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-item.active .ps-item-pct {
+  color: var(--aqua);
+  font-weight: 600;
+}
+
+.ps-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.ps-item-check {
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aqua);
+  flex-shrink: 0;
+}
+
+.ps-menu-foot {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ps-create-btn {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.6px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: background 0.12s, color 0.12s;
+}
+
+.ps-create-btn:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-main);
+}
+
+/* Daylight Light Mode polish */
+[data-theme="daylight"] .ps-trigger:hover,
+[data-theme="daylight"] .ps-trigger.is-open {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.12);
+  box-shadow: 0 2px 6px rgba(15, 42, 60, 0.05);
+}
+
+[data-theme="daylight"] .ps-menu {
+  background: #ffffff;
+  border-color: rgba(15, 58, 78, 0.12);
+  box-shadow:
+    0 20px 44px rgba(15, 42, 60, 0.14),
+    0 2px 8px rgba(15, 42, 60, 0.06);
+}
+
+[data-theme="daylight"] .ps-item:hover {
+  background: #f2f7fa;
+}
+
+[data-theme="daylight"] .ps-item.active {
+  background: rgba(10, 138, 166, 0.09);
+}
+
+[data-theme="daylight"] .ps-create-btn:hover {
+  background: #f2f7fa;
+}

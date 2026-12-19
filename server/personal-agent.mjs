@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { runAgentTask } from './agent-adapters.mjs';
+import { runAgentTask, retrieveRelevantMemory, retrieveWeakConcepts } from './agent-adapters.mjs';
 
 export function sanitizePersonalAgent(cfg) {
   if (!cfg) return undefined;
@@ -22,23 +22,33 @@ export function sanitizeStateForClient(state) {
   };
 }
 
-function buildContextSummary(state, agents) {
+function buildContextSummary(state, agents, queryText = '') {
   const activeMl =
     state.mainlines.find((m) => m.id === state.activeMainlineId) || state.mainlines[0];
+  const step = activeMl?.steps.find(s => !s.done);
   const mlSummary = activeMl
     ? `主线「${activeMl.title}」（${activeMl.track || 'study'}）：已完成 ${
         activeMl.steps.filter((s) => s.done).length
       }/${activeMl.steps.length} 步；下一步：${
-        activeMl.steps.find((s) => !s.done)?.title || '全部完成'
+        step ? `${step.title}。任务要求：${step.description}。进展笔记：${step.note || '暂无'}` : '全部完成'
       }`
     : '暂无活跃主线';
 
+  const relevant = state.personalAgent.includeMemoryContext
+    ? retrieveRelevantMemory(state, `${activeMl?.title || ''} ${step?.title || ''} ${queryText}`, 6)
+    : [];
   const memLines = state.personalAgent.includeMemoryContext
-    ? (state.memories || [])
-        .slice(0, 6)
-        .map((m) => `- [${m.track}] ${m.title}`)
+    ? relevant
+        .map((m) => `- [${(m.tags || []).join('/') || m.track}] ${m.title}：${m.content.slice(0, 90)}`)
         .join('\n')
     : '（已关闭记忆注入）';
+
+  const weakItems = state.personalAgent.includeMemoryContext ? retrieveWeakConcepts(state, 4) : [];
+  const weakLines = weakItems.length
+    ? weakItems
+        .map((w) => `- ${w.question}（${w.masteryLevel}${w.latestMisconception ? ` · 误区：${w.latestMisconception}` : ''}）`)
+        .join('\n')
+    : '（暂无记录薄弱点）';
 
   const skillLines = state.personalAgent.includeMemoryContext
     ? (state.skills || [])
@@ -54,13 +64,15 @@ function buildContextSummary(state, agents) {
     .join('\n');
 
   const recentQuests = (state.quests || [])
+    .filter(q => q.mainlineId === activeMl?.id && q.parentStepId === step?.id)
     .slice(0, 5)
     .map((q) => `- [${q.agent}/${q.status}] ${q.question}`)
     .join('\n');
 
   return {
-    mlSummary,
+    mlSummary, mainlineId: activeMl?.id, parentStepId: step?.id,
     memLines: memLines || '（暂无）',
+    weakLines,
     skillLines: skillLines || '（暂无）',
     workers: workers || '（当前没有允许或在线的子 CLI）',
     workerIds: (agents || [])
@@ -72,8 +84,10 @@ function buildContextSummary(state, agents) {
 
 function buildMasterPrompt({ state, agents, message, allowDispatch }) {
   const bot = state.personalAgent;
-  const ctx = buildContextSummary(state, agents);
+  const ctx = buildContextSummary(state, agents, message);
   const recentHistory = (state.botMessages || [])
+    .slice(0, -1)
+    .filter(m => m.mainlineId === ctx.mainlineId && m.parentStepId === ctx.parentStepId)
     .slice(-6)
     .map((m) => `${m.role === 'user' ? '用户' : bot.name}: ${m.text.slice(0, 260)}`)
     .join('\n');
@@ -96,8 +110,10 @@ ${bot.systemPrompt}
 
 当前工作台实时上下文：
 - ${ctx.mlSummary}
-- 长期记忆（最近）：
+- 相关长期记忆（含过往误区）：
 ${ctx.memLines}
+- 历史薄弱知识点：
+${ctx.weakLines}
 - 已有 Skills：
 ${ctx.skillLines}
 - 最近海洋任务：
@@ -113,8 +129,11 @@ ${message}
 
 ${dispatchInstruction}
 
+优先帮助用户完成当前步骤。若问题偏离当前步骤，简述关联或偏离原因，建议用“暂存”留到稍后，将 offTopic 设为 true，delegations 必须为空，不展开新话题。若有当前步骤，回复末尾给出一项能立刻执行、可验证的具体动作。科研场景区分事实、假设和待验证证据，禁止编造文献。
+
 请**只输出**一段合法 JSON（可包裹在 \`\`\`json 代码块中，不要多余文字）：
 {
+  "offTopic": false,
   "reply": "用温暖、清晰、像专属研究伙伴与学习导师的中文回答（120~280字）。若派发了子任务，简要说明为什么分别交给对应 CLI，以及用户现在可以先专注哪件事。",
   "delegations": [
     {
@@ -176,6 +195,7 @@ function parseMasterResponse(rawText) {
     const parsed = JSON.parse(candidate);
     if (parsed && typeof parsed.reply === 'string') {
       return {
+        offTopic: parsed.offTopic === true,
         reply: parsed.reply.trim(),
         delegations: Array.isArray(parsed.delegations) ? parsed.delegations : [],
       };
@@ -184,6 +204,14 @@ function parseMasterResponse(rawText) {
     // Graceful fallback if model answered plain prose
   }
   return { reply: safe || '我已收到你的请求。', delegations: [] };
+}
+
+// Bound history per mainline so one long conversation cannot evict other projects.
+function appendMessage(state, message) {
+  let retained = 0;
+  state.botMessages = [...(state.botMessages || []), message].reverse()
+    .filter(m => m.mainlineId !== message.mainlineId || ++retained <= 40)
+    .reverse();
 }
 
 export async function runPersonalAgentChat({
@@ -201,14 +229,17 @@ export async function runPersonalAgentChat({
   if (!cleanMsg) throw new Error('消息内容不能为空');
 
   const bot = state.personalAgent;
+  const ctx = buildContextSummary(state, agents, message);
+  const origin = { mainlineId: ctx.mainlineId, parentStepId: ctx.parentStepId };
   const userMsg = {
+    ...origin,
     id: `bm-${randomUUID().slice(0, 8)}`,
     role: 'user',
     text: cleanMsg,
     ts: Date.now(),
     source,
   };
-  state.botMessages = [...(state.botMessages || []).slice(-39), userMsg];
+  appendMessage(state, userMsg);
   saveState(state);
   broadcast('bot_updated', {
     personalAgent: sanitizePersonalAgent(bot),
@@ -248,11 +279,10 @@ export async function runPersonalAgentChat({
   }
 
   const parsed = parseMasterResponse(rawResult.text);
-  const ctx = buildContextSummary(state, agents);
   const allowedSet = new Set(ctx.workerIds);
 
   const delegationRecords = [];
-  if (shouldDispatch && Array.isArray(parsed.delegations)) {
+  if (shouldDispatch && !parsed.offTopic && Array.isArray(parsed.delegations)) {
     for (const d of parsed.delegations.slice(0, 3)) {
       const targetAgent = allowedSet.has(d?.agent) ? d.agent : ctx.workerIds[0];
       const question = String(d?.question || '').trim();
@@ -260,6 +290,7 @@ export async function runPersonalAgentChat({
       const mode = d?.mode === 'readonly' ? 'readonly' : 'knowledge';
       const rationale = String(d?.rationale || `${bot.name} 自动分流给 ${targetAgent.toUpperCase()}`).slice(0, 140);
       const quest = createAndLaunchQuest({
+        ...origin,
         question,
         agent: targetAgent,
         mode,
@@ -277,6 +308,7 @@ export async function runPersonalAgentChat({
   }
 
   const assistantMsg = {
+    ...origin,
     id: `bm-${randomUUID().slice(0, 8)}`,
     role: 'assistant',
     text: parsed.reply,
@@ -287,7 +319,7 @@ export async function runPersonalAgentChat({
     source,
     delegations: delegationRecords,
   };
-  state.botMessages = [...(state.botMessages || []).slice(-39), assistantMsg];
+  appendMessage(state, assistantMsg);
   saveState(state);
   broadcast('bot_updated', {
     personalAgent: sanitizePersonalAgent(bot),

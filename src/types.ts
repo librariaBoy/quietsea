@@ -5,6 +5,7 @@ export type TaskTrack = 'study' | 'project' | 'research';
 export type ExploreMode = 'knowledge' | 'readonly';
 
 export type QuestStatus =
+  | 'parked'
   | 'queued'
   | 'working'
   | 'tool_use'
@@ -12,6 +13,21 @@ export type QuestStatus =
   | 'mastered'
   | 'error'
   | 'cancelled';
+
+export type TriageVerdict = 'essential' | 'defer' | 'park';
+
+export type MasteryLevel = 'unverified' | 'weak' | 'partial' | 'solid';
+
+export interface RecallEvaluation {
+  score: number;
+  masteryLevel: Exclude<MasteryLevel, 'unverified'>;
+  understood: string[];
+  misconceptions: string[];
+  feedback: string;
+  nextReviewDays: number;
+  evaluatedAt: number;
+  userRecall: string;
+}
 
 export interface AgentInfo {
   id: AgentId;
@@ -47,12 +63,13 @@ export interface SuggestedQuest {
 }
 
 export interface MainlineGoal {
+  ideas?: { id: string; text: string; stepId?: string }[];
   id: string;
   title: string;
   rawGoal: string;
   track: TaskTrack;
   totalMinutes: number;
-  plannerAgent: AgentId | 'preset';
+  plannerAgent: AgentId | 'preset' | 'manual';
   createdAt: number;
   completedAt?: number;
   steps: MainlineStep[];
@@ -76,6 +93,19 @@ export interface QuestEvent {
   detail?: string;
 }
 
+export interface QuestChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  ts: number;
+  agent?: AgentId;
+  model?: string;
+  durationMs?: number;
+  commandPreview?: string;
+  events?: QuestEvent[];
+  isError?: boolean;
+}
+
 export interface SideQuest {
   id: string;
   mainlineId?: string;
@@ -94,6 +124,8 @@ export interface SideQuest {
   thinkingPreview?: string;
   markdownResult?: string;
   takeaways?: string[];
+  messages?: QuestChatMessage[];
+  chatBusy?: boolean;
   challenge?: QuizChallenge;
   challengeAttempts: number;
   challengeHintsUsed: number;
@@ -108,6 +140,13 @@ export interface SideQuest {
   commandPreview?: string;
   delegatedBy?: string;
   delegationRationale?: string;
+  // QuietSea v3: Knowledge Gatekeeper triage & real closed-book mastery tracking
+  verdict?: TriageVerdict;
+  verdictReason?: string;
+  minimalAnswer?: string;
+  masteryLevel?: MasteryLevel;
+  nextReviewAt?: number;
+  recallHistory?: RecallEvaluation[];
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
@@ -213,6 +252,8 @@ export interface BotDelegationRecord {
 }
 
 export interface BotMessage {
+  mainlineId?: string;
+  parentStepId?: string;
   id: string;
   role: 'user' | 'assistant';
   text: string;

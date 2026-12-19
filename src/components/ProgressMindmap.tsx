@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Ban,
@@ -111,8 +111,8 @@ const LEAF_EMPTY_H = 38;
 const LEAF_GAP = 10;
 const GROUP_GAP = 24;
 
-const MIN_ZOOM = 0.55;
-const MAX_ZOOM = 1.6;
+const MIN_ZOOM = 0.4;
+const MAX_ZOOM = 2.2;
 const ZOOM_STEP = 0.15;
 
 function classifyQuest(q: SideQuest): VisualState {
@@ -210,12 +210,14 @@ function computeLayout(
     >;
   }
 
+  const pendingIndex = mainline.steps.findIndex(s => !s.done);
   const specs: GroupSpec[] = mainline.steps.map((step, idx) => {
+    const status = step.done ? '已完成' : idx === pendingIndex ? '进行中' : '待开始';
     const attached = questsByStep.get(step.id) || [];
     const rawLeaves: GroupSpec['rawLeaves'] =
       attached.length > 0
         ? attached.map((quest) => ({ kind: 'quest' as const, quest, h: LEAF_H }))
-        : [{ kind: 'empty' as const, label: `专注中 · 暂无${questTerm}`, h: LEAF_EMPTY_H }];
+        : [{ kind: 'empty' as const, label: `${status} · 暂无${questTerm}`, h: LEAF_EMPTY_H }];
 
     return {
       kind: 'step',
@@ -224,7 +226,7 @@ function computeLayout(
       stepIndex: idx,
       title: step.title,
       subtitle: `${step.durationMin} 分钟`,
-      countLabel: attached.length > 0 ? `${attached.length} 支线` : '专注中',
+      countLabel: attached.length > 0 ? `${attached.length} 支线` : status,
       edgeTone: getEdgeToneForGroup('step', step, attached),
       rawLeaves,
     };
@@ -412,6 +414,124 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState<number>(1);
+  const zoomRef = useRef<number>(1);
+  zoomRef.current = zoom;
+  const pendingScrollRef = useRef<{ left: number; top: number } | null>(null);
+
+  const clampZoom = (value: number) =>
+    Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(value * 1000) / 1000));
+
+  const applyZoomAt = useCallback((nextRaw: number, clientX?: number, clientY?: number) => {
+    const el = viewportRef.current;
+    const prev = zoomRef.current;
+    const next = clampZoom(nextRaw);
+    if (next === prev) return;
+
+    if (el && clientX !== undefined && clientY !== undefined) {
+      const rect = el.getBoundingClientRect();
+      const offsetX = clientX - rect.left;
+      const offsetY = clientY - rect.top;
+      const contentX = (el.scrollLeft + offsetX) / prev;
+      const contentY = (el.scrollTop + offsetY) / prev;
+      pendingScrollRef.current = {
+        left: Math.max(0, contentX * next - offsetX),
+        top: Math.max(0, contentY * next - offsetY),
+      };
+    }
+
+    zoomRef.current = next;
+    setZoom(next);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingScrollRef.current) return;
+    const el = viewportRef.current;
+    const target = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    if (el) {
+      el.scrollLeft = target.left;
+      el.scrollTop = target.top;
+    }
+  }, [zoom]);
+
+  // Two-finger trackpad pinch (ctrl/meta + wheel), touchscreen pinch, and Safari gesture events
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let gestureStartZoom = 1;
+
+    const getTouchDistance = (touches: TouchList) => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        // Trackpad pinch emits small deltaY; smooth exponential response feels native
+        const scaleFactor = Math.exp(-e.deltaY * 0.0085);
+        applyZoomAt(zoomRef.current * scaleFactor, e.clientX, e.clientY);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = getTouchDistance(e.touches);
+        pinchStartZoom = zoomRef.current;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = getTouchDistance(e.touches);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        applyZoomAt(pinchStartZoom * (dist / pinchStartDist), midX, midY);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    };
+
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureStartZoom = zoomRef.current;
+    };
+
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const ge = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (typeof ge.scale === 'number') {
+        applyZoomAt(gestureStartZoom * ge.scale, ge.clientX, ge.clientY);
+      }
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.addEventListener('gesturestart', onGestureStart, { passive: false } as AddEventListenerOptions);
+    el.addEventListener('gesturechange', onGestureChange, { passive: false } as AddEventListenerOptions);
+
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('gesturestart', onGestureStart);
+      el.removeEventListener('gesturechange', onGestureChange);
+    };
+  }, [applyZoomAt]);
 
   const mech = TRACK_MECHANISM_META[mainline?.track || 'study'];
   const trackMeta = TRACK_META[mainline?.track || 'study'];
@@ -449,14 +569,28 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
   }, [mainline, scopedQuests, mech.quest]);
 
   const handleZoomOut = useCallback(() => {
-    setZoom((z) => Math.max(MIN_ZOOM, Math.round((z - ZOOM_STEP) * 100) / 100));
-  }, []);
+    const el = viewportRef.current;
+    const rect = el?.getBoundingClientRect();
+    applyZoomAt(
+      zoomRef.current - ZOOM_STEP,
+      rect ? rect.left + rect.width / 2 : undefined,
+      rect ? rect.top + rect.height / 2 : undefined,
+    );
+  }, [applyZoomAt]);
 
   const handleZoomIn = useCallback(() => {
-    setZoom((z) => Math.min(MAX_ZOOM, Math.round((z + ZOOM_STEP) * 100) / 100));
-  }, []);
+    const el = viewportRef.current;
+    const rect = el?.getBoundingClientRect();
+    applyZoomAt(
+      zoomRef.current + ZOOM_STEP,
+      rect ? rect.left + rect.width / 2 : undefined,
+      rect ? rect.top + rect.height / 2 : undefined,
+    );
+  }, [applyZoomAt]);
 
   const handleResetView = useCallback(() => {
+    zoomRef.current = 1;
+    pendingScrollRef.current = null;
     setZoom(1);
     const el = viewportRef.current;
     if (el) {
@@ -488,7 +622,7 @@ export const ProgressMindmap: React.FC<ProgressMindmapProps> = ({
               {trackMeta.emoji}
             </span>
             <h3 className="pm-title">{mech.mapTitle}</h3>
-            <span className="pm-subtitle">横版思维导图全景</span>
+            <span className="pm-subtitle">支持双指缩放</span>
           </div>
         </div>
 

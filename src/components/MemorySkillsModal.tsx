@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { MarkdownMath } from './MarkdownMath';
+import { CustomSelect } from './CustomSelect';
 import {
   X,
   Clock,
@@ -201,17 +201,18 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
 
                   <label className="sc-field">
                     <span>执行蒸馏的 Agent</span>
-                    <select
-                      className="sc-input"
+                    <CustomSelect
+                      className="cs-full"
+                      ariaLabel="执行蒸馏的 Agent"
                       value={automation.agent}
-                      onChange={(e) => void onSaveConfig({ agent: e.target.value as AgentId })}
-                    >
-                      {agents.map((a) => (
-                        <option key={a.id} value={a.id} disabled={!a.available}>
-                          {a.emoji} {a.name}（{a.available ? `v${a.version || 'ready'}` : '未安装'}）
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => void onSaveConfig({ agent: val as AgentId })}
+                      options={agents.map((a) => ({
+                        value: a.id,
+                        label: `${a.emoji} ${a.name}`,
+                        hint: a.available ? `v${a.version || 'ready'}` : '未安装',
+                        disabled: !a.available,
+                      }))}
+                    />
                   </label>
 
                   <div className="sc-field">
@@ -349,17 +350,15 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
               {showAddMem && (
                 <form className="add-mem-form" onSubmit={handleAddMemorySubmit}>
                   <div className="amf-row">
-                    <select
-                      className="sc-input"
+                    <CustomSelect
+                      ariaLabel="选择记忆所属场景"
                       value={memTrack}
-                      onChange={(e) => setMemTrack(e.target.value as TaskTrack)}
-                    >
-                      {(['study', 'project', 'research'] as TaskTrack[]).map((tr) => (
-                        <option key={tr} value={tr}>
-                          {TRACK_META[tr].emoji} {TRACK_META[tr].label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setMemTrack(val as TaskTrack)}
+                      options={(['study', 'project', 'research'] as TaskTrack[]).map((tr) => ({
+                        value: tr,
+                        label: `${TRACK_META[tr].emoji} ${TRACK_META[tr].label}`,
+                      }))}
+                    />
                     <input
                       type="text"
                       className="sc-input flex-1"
@@ -495,9 +494,9 @@ export const MemorySkillsModal: React.FC<MemorySkillsModalProps> = ({
                       </div>
                     )}
                     <div className="markdown-body skill-md-body">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      <MarkdownMath>
                         {activeSkill.markdown.replace(/^---[\s\S]*?---\s*/, '')}
-                      </ReactMarkdown>
+                      </MarkdownMath>
                     </div>
                   </>
                 ) : (

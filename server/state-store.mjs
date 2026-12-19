@@ -53,6 +53,7 @@ function migrateState(parsed, defaultCwd) {
       q.status = 'error';
       q.errorMessage = '服务重启导致该次探索中断，可点击重试继续。';
     }
+    if (q.chatBusy) q.chatBusy = false;
   }
   parsed.cwd = parsed.cwd || defaultCwd;
   return parsed;

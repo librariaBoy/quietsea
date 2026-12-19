@@ -185,6 +185,7 @@
   background-size: 22px 22px;
   scrollbar-width: thin;
   scrollbar-color: rgba(158, 185, 202, 0.25) transparent;
+  touch-action: pan-x pan-y;
 }
 
 .pm-viewport::-webkit-scrollbar {
@@ -222,7 +223,7 @@
 .pm-stage {
   position: relative;
   transform-origin: top left;
-  transition: transform 140ms ease;
+  will-change: transform;
 }
 
 /* ---------- SVG Bezier Connector Layer ---------- */
